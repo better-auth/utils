@@ -163,7 +163,7 @@ export const createOTP = (
 	const digits = opts?.digits ?? defaultDigits;
 	const period = opts?.period ?? defaultPeriod;
 	const algorithm = opts?.algorithm ?? defaultAlgorithm;
-	if (!Object.hasOwn(otpAuthAlgorithm, algorithm)) {
+	if (!Object.prototype.hasOwnProperty.call(otpAuthAlgorithm, algorithm)) {
 		throw new TypeError(
 			`Unsupported OTP algorithm: ${String(algorithm)}. Expected one of ${Object.keys(otpAuthAlgorithm).join(", ")}`,
 		);
