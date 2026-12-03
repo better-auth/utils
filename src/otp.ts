@@ -3,6 +3,17 @@ import { createHMAC } from "./hmac";
 
 const defaultPeriod = 30;
 const defaultDigits = 6;
+/**
+ * Web Crypto hash names mapped to the Key Uri Format `algorithm` values.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc6238#section-1.2
+ */
+const otpauthAlgorithms = {
+	"SHA-1": "SHA1",
+	"SHA-256": "SHA256",
+	"SHA-512": "SHA512",
+} as const;
+const defaultHash = "SHA-1";
 const hmac = createHMAC("SHA-1");
 
 /**
@@ -103,12 +114,14 @@ function generateQRCode({
 	secret,
 	digits = defaultDigits,
 	period = defaultPeriod,
+	hash = defaultHash,
 }: {
 	issuer: string;
 	account: string;
 	secret: OTPSecret;
 	digits?: number;
 	period?: number;
+	hash?: keyof typeof otpauthAlgorithms;
 }) {
 	const encodedIssuer = encodeURIComponent(issuer);
 	const encodedAccountName = encodeURIComponent(account);
@@ -126,6 +139,9 @@ function generateQRCode({
 	if (period !== undefined) {
 		params.set("period", period.toString());
 	}
+	if (hash !== defaultHash) {
+		params.set("algorithm", otpauthAlgorithms[hash]);
+	}
 	return `${baseURI}?${params.toString()}`;
 }
 
@@ -138,25 +154,35 @@ export const createOTP = (
 	opts?: {
 		digits?: number;
 		period?: number;
+		hash?: keyof typeof otpauthAlgorithms;
 	},
 ) => {
 	const digits = opts?.digits ?? defaultDigits;
 	const period = opts?.period ?? defaultPeriod;
+	const hash = opts?.hash ?? defaultHash;
+	const { importKey } = createHMAC(hash);
 	return {
 		hotp: async (counter: number) => {
-			const key = await hmac.importKey(secret, "sign");
+			const key = await importKey(secret, "sign");
 			return generateHOTP(key, { counter, digits });
 		},
 		totp: async () => {
-			const key = await hmac.importKey(secret, "sign");
+			const key = await importKey(secret, "sign");
 			return generateTOTP(key, { digits, period });
 		},
 		verify: async (otp: string, options?: { window?: number }) => {
-			const key = await hmac.importKey(secret, "sign");
+			const key = await importKey(secret, "sign");
 			return verifyTOTP(otp, { key, digits, period, ...options });
 		},
 		url: (issuer: string, account: string) => {
-			return generateQRCode({ issuer, account, secret, digits, period });
+			return generateQRCode({
+				issuer,
+				account,
+				secret,
+				digits,
+				period,
+				hash,
+			});
 		},
 	};
 };
