@@ -1,6 +1,9 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { timingSafeEqual } from "node:crypto";
+import { describe, it, expect, vi } from "vitest";
 import { hashPassword, verifyPassword } from "./password.node";
+
+vi.mock(import("node:crypto"), { spy: true });
 
 describe("password (node:crypto)", () => {
 	it("hashPassword produces salt:hex format", async () => {
@@ -71,6 +74,47 @@ describe("password (node:crypto)", () => {
 		const hash = await hashPassword(special);
 		expect(await verifyPassword(hash, special)).toBe(true);
 		expect(await verifyPassword(hash, "p@$$w0rd")).toBe(false);
+	});
+
+	it("compares the derived key with timingSafeEqual", async () => {
+		const hash = await hashPassword("password");
+		vi.mocked(timingSafeEqual).mockClear();
+
+		expect(await verifyPassword(hash, "password")).toBe(true);
+		expect(timingSafeEqual).toHaveBeenCalledTimes(1);
+		expect(timingSafeEqual).toHaveLastReturnedWith(true);
+		const [actual, expected] = vi.mocked(timingSafeEqual).mock.calls[0]!;
+		expect(actual.byteLength).toBe(128);
+		expect(expected.byteLength).toBe(128);
+
+		expect(await verifyPassword(hash, "wrongpassword")).toBe(false);
+		expect(timingSafeEqual).toHaveBeenCalledTimes(2);
+		expect(timingSafeEqual).toHaveLastReturnedWith(false);
+	});
+
+	it("returns false when the stored key length differs", async () => {
+		const hash = await hashPassword("password");
+		const [salt, key = ""] = hash.split(":");
+		vi.mocked(timingSafeEqual).mockClear();
+
+		expect(await verifyPassword(`${salt}:${key}00`, "password")).toBe(false);
+		expect(
+			await verifyPassword(`${salt}:${key.slice(0, -2)}`, "password"),
+		).toBe(false);
+		expect(timingSafeEqual).not.toHaveBeenCalled();
+	});
+
+	it("returns false when the stored key has trailing non-hex characters", async () => {
+		const hash = await hashPassword("password");
+		expect(await verifyPassword(`${hash}zz`, "password")).toBe(false);
+	});
+
+	it("returns false when the stored key is uppercase hex", async () => {
+		const hash = await hashPassword("password");
+		const [salt, key = ""] = hash.split(":");
+		expect(
+			await verifyPassword(`${salt}:${key.toUpperCase()}`, "password"),
+		).toBe(false);
 	});
 });
 

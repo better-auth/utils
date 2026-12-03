@@ -36,5 +36,13 @@ export async function verifyPassword(
 		throw new Error("Invalid password hash");
 	}
 	const targetKey = await generateKey(password, salt);
-	return hex.encode(targetKey) === key;
+	const derived = hex.encode(targetKey);
+	if (derived.length !== key.length) {
+		return false;
+	}
+	let difference = 0;
+	for (let i = 0; i < key.length; i++) {
+		difference |= derived.charCodeAt(i) ^ key.charCodeAt(i);
+	}
+	return difference === 0;
 }
