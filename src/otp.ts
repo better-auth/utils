@@ -1,7 +1,8 @@
 import { base32 } from "./base32";
 import { createHMAC } from "./hmac";
+import type { SHAFamily } from "./type";
 
-export type OTPAlgorithm = "SHA-1" | "SHA-256" | "SHA-512";
+export type OTPAlgorithm = Extract<SHAFamily, "SHA-1" | "SHA-256" | "SHA-512">;
 
 const defaultPeriod = 30;
 const defaultDigits = 6;
@@ -162,9 +163,9 @@ export const createOTP = (
 	const digits = opts?.digits ?? defaultDigits;
 	const period = opts?.period ?? defaultPeriod;
 	const algorithm = opts?.algorithm ?? defaultAlgorithm;
-	if (!(algorithm in otpAuthAlgorithm)) {
+	if (!Object.hasOwn(otpAuthAlgorithm, algorithm)) {
 		throw new TypeError(
-			`Unsupported OTP algorithm: ${String(algorithm)}. Expected one of SHA-1, SHA-256, SHA-512`,
+			`Unsupported OTP algorithm: ${String(algorithm)}. Expected one of ${Object.keys(otpAuthAlgorithm).join(", ")}`,
 		);
 	}
 	const hmac = createHMAC(algorithm);

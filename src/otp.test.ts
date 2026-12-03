@@ -346,5 +346,10 @@ describe("OTP hash algorithms (RFC 6238)", () => {
 				algorithm: "MD5" as any,
 			}),
 		).toThrow("Unsupported OTP algorithm");
+		expect(() =>
+			createOTP("1234567890", {
+				algorithm: "toString" as any,
+			}),
+		).toThrow("Unsupported OTP algorithm");
 	});
 });
