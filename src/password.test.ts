@@ -71,4 +71,26 @@ describe("password (noble/scrypt)", () => {
 		expect(await verifyPassword(hash, special)).toBe(true);
 		expect(await verifyPassword(hash, "p@$$w0rd")).toBe(false);
 	});
+
+	it("returns false when the stored key length differs", async () => {
+		const hash = await hashPassword("password");
+		const [salt, key = ""] = hash.split(":");
+		expect(await verifyPassword(`${salt}:${key}00`, "password")).toBe(false);
+		expect(
+			await verifyPassword(`${salt}:${key.slice(0, -2)}`, "password"),
+		).toBe(false);
+	});
+
+	it("returns false when the stored key has trailing non-hex characters", async () => {
+		const hash = await hashPassword("password");
+		expect(await verifyPassword(`${hash}zz`, "password")).toBe(false);
+	});
+
+	it("returns false when the stored key is uppercase hex", async () => {
+		const hash = await hashPassword("password");
+		const [salt, key = ""] = hash.split(":");
+		expect(
+			await verifyPassword(`${salt}:${key.toUpperCase()}`, "password"),
+		).toBe(false);
+	});
 });
