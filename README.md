@@ -272,6 +272,7 @@ const secret = "my-super-secret-key"
 const isValid = await createOTP(secret, {
   digits: 6,
   period: 30,
+  algorithm: "SHA-256",
 }).verify(otp);
 ```
 
