@@ -295,6 +295,8 @@ const secret = "my-super-secret-key";
 const qrCodeUrl = createOTP(secret).url("my-app", "user@email.com"); 
 ```
 
+The URL includes the `algorithm` parameter only when `hash` is not SHA-1, so default URLs carry no `algorithm`.
+
 ### Using a Byte Secret
 
 `createOTP` also accepts a `Uint8Array` or `ArrayBuffer` as the HMAC key. Strings are used as UTF-8 bytes, so decode encoded secrets first, such as the Base32 secret in an `otpauth://` URI.
@@ -307,6 +309,21 @@ const secret = base32.decode("JBSWY3DPEHPK3PXP");
 const isValid = await createOTP(secret).verify(otp);
 ```
 
+### Choosing the Hash
+
+`createOTP` uses HMAC-SHA-1 by default, as RFC 4226 defines. RFC 6238 also allows HMAC-SHA-256 and HMAC-SHA-512 for TOTP. Pass `hash` to use one of them for `hotp`, `totp`, `verify` and `url`.
+
+```ts
+import { createOTP } from "@better-auth/utils/otp";
+
+const otp = createOTP(secret, {
+  hash: "SHA-256",
+});
+const code = await otp.totp();
+const uri = otp.url("my-app", "user@email.com"); // ...&algorithm=SHA256
+```
+
+Not every authenticator app honors the `algorithm` parameter. Some ignore it and show SHA-1 codes that will never verify, so keep the default unless you control which apps your users scan with. Use a secret at least as long as the hash output: 20 bytes for SHA-1, 32 for SHA-256 and 64 for SHA-512.
 
 ## Base64
 

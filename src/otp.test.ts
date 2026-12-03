@@ -240,3 +240,125 @@ describe("OTP byte secrets", () => {
 		);
 	});
 });
+
+describe("OTP hash option", () => {
+	afterEach(() => vi.useRealTimers());
+
+	/** @see https://www.rfc-editor.org/errata/eid2866 */
+	const seeds = {
+		"SHA-1": new TextEncoder().encode("12345678901234567890"),
+		"SHA-256": new TextEncoder().encode("12345678901234567890123456789012"),
+		"SHA-512": new TextEncoder().encode(
+			"1234567890123456789012345678901234567890123456789012345678901234",
+		),
+	};
+
+	/** @see https://www.rfc-editor.org/rfc/rfc6238#appendix-B */
+	describe.each([
+		{
+			hash: "SHA-1",
+			codes: [
+				"94287082",
+				"07081804",
+				"14050471",
+				"89005924",
+				"69279037",
+				"65353130",
+			],
+		},
+		{
+			hash: "SHA-256",
+			codes: [
+				"46119246",
+				"68084774",
+				"67062674",
+				"91819424",
+				"90698825",
+				"77737706",
+			],
+		},
+		{
+			hash: "SHA-512",
+			codes: [
+				"90693936",
+				"25091201",
+				"99943326",
+				"93441116",
+				"38618901",
+				"47863826",
+			],
+		},
+	] as const)("RFC 6238 with $hash", ({ hash, codes }) => {
+		const vectors = [
+			59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000,
+		].map((seconds, i) => ({
+			seconds,
+			counter: Math.floor(seconds / 30),
+			code: codes[i],
+		}));
+
+		it.each(vectors)(
+			"matches TOTP and verification at $seconds seconds",
+			async ({ seconds, code }) => {
+				vi.useFakeTimers({ toFake: ["Date"] });
+				vi.setSystemTime(seconds * 1000);
+				const otp = createOTP(seeds[hash], {
+					digits: 8,
+					hash,
+				});
+				await expect(otp.totp()).resolves.toBe(code);
+				await expect(otp.verify(code, { window: 0 })).resolves.toBe(true);
+			},
+		);
+
+		it.each(vectors)(
+			"matches HOTP at counter $counter",
+			async ({ counter, code }) => {
+				const otp = createOTP(seeds[hash], {
+					digits: 8,
+					hash,
+				});
+				await expect(otp.hotp(counter)).resolves.toBe(code);
+			},
+		);
+	});
+
+	it("verifies only codes made with the configured hash", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(59_000);
+		const sha1Code = await createOTP(seeds["SHA-256"], {
+			digits: 8,
+		}).totp();
+		expect(sha1Code).toBe("97599872");
+		const otp = createOTP(seeds["SHA-256"], {
+			digits: 8,
+			hash: "SHA-256",
+		});
+		await expect(otp.verify(sha1Code, { window: 0 })).resolves.toBe(false);
+		await expect(otp.verify("46119246", { window: 0 })).resolves.toBe(true);
+	});
+
+	it.each([
+		{ hash: undefined, query: "" },
+		{ hash: "SHA-1", query: "" },
+		{ hash: "SHA-256", query: "&algorithm=SHA256" },
+		{ hash: "SHA-512", query: "&algorithm=SHA512" },
+	] as const)(
+		"writes the URL algorithm for $hash only when it is not SHA-1",
+		({ hash, query }) => {
+			const url = createOTP("1234567890", {
+				hash,
+			}).url("App", "user");
+			expect(url).toBe(
+				`otpauth://totp/App:user?secret=GEZDGNBVGY3TQOJQ&issuer=App&digits=6&period=30${query}`,
+			);
+		},
+	);
+
+	it("allows only the hashes RFC 6238 names", () => {
+		createOTP(seeds["SHA-1"], {
+			// @ts-expect-error SHA-384 is not an RFC 6238 hash
+			hash: "SHA-384",
+		});
+	});
+});
