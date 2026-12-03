@@ -18,6 +18,7 @@ utilities provided by `@better-auth/utils`:
 | [**RSA**](#rsa)   | Perform encryption, decryption, signing, and verification with RSA keys. |
 | [**ECDSA**](#ecdsa) | Perform signing and verification with ECDSA keys. |
 | [**ML-KEM**](#ml-kem) | Establish a shared secret with post-quantum key encapsulation. |
+| [**ML-DSA**](#ml-dsa) | Perform post-quantum signing and verification with ML-DSA keys. |
 | [**OTP**](#otp) | Generate and verify one-time passwords.            |
 | [**Base64**](#base64) | Encode and decode data in base64 format.          |
 | [**Hex**](#hex)   | Encode and decode data in hexadecimal format.      |
@@ -317,6 +318,59 @@ Export a key in `pkcs8`, `spki`, or `jwk` format. The key must be imported with 
 ```ts
 const extractableKey = await mlKem.importPublicKey(publicKey, "ML-KEM-768", true);
 const exportedPublicKey = await mlKem.exportKey(extractableKey, "spki");
+```
+
+## ML-DSA
+
+ML-DSA utilities provide key pair generation, signing, and verification with ML-DSA (FIPS 204), a post-quantum signature algorithm. The API has the same shape as [ECDSA](#ecdsa). Signatures use pure ML-DSA with an empty context.
+
+ML-DSA runs on Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, and Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, reject at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
+
+### Key Pair Generation
+
+Generate an ML-DSA key pair with a parameter set. Supported parameter sets are `"ML-DSA-44"`, `"ML-DSA-65"`, and `"ML-DSA-87"`. The parameter set is required.
+
+```ts
+import { mlDsa } from "@better-auth/utils/ml-dsa";
+
+const { privateKey, publicKey } = await mlDsa.generateKeyPair("ML-DSA-65");
+```
+
+### Importing Keys
+
+Import an ML-DSA private key in `pkcs8` format or a public key in `spki` format. Pass `true` as the third argument to make the key exportable. Importing a key with a different parameter set than the one it was encoded for rejects with a `DataError`.
+
+```ts
+const signingKey = await mlDsa.importPrivateKey(privateKey, "ML-DSA-65");
+const verifyingKey = await mlDsa.importPublicKey(publicKey, "ML-DSA-65", true);
+```
+
+### Signing
+
+Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or typed array. Signatures are randomized, so signing the same data twice gives different signatures.
+
+```ts
+const signature = await mlDsa.sign(signingKey, "Message to sign");
+```
+
+### Verifying
+
+Verify a signature against the original data using the ML-DSA public key. Keys of other algorithms are rejected with a `TypeError`.
+
+```ts
+const isValid = await mlDsa.verify(verifyingKey, {
+  signature,
+  data: "Message to verify",
+});
+```
+
+### Exporting Keys
+
+Export an exportable key in `pkcs8`, `spki`, or `jwk` format.
+
+```ts
+const exportedPublicKey = await mlDsa.exportKey(verifyingKey, "spki");
+const publicJwk = await mlDsa.exportKey(verifyingKey, "jwk");
 ```
 
 ## OTP

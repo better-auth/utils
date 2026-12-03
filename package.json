@@ -84,6 +84,10 @@
 			"import": "./dist/ml-kem.mjs",
 			"require": "./dist/ml-kem.cjs"
 		},
+		"./ml-dsa": {
+			"import": "./dist/ml-dsa.mjs",
+			"require": "./dist/ml-dsa.cjs"
+		},
 		"./password": {
 			"workerd": {
 				"import": "./dist/password.node.mjs",
