@@ -1,9 +1,19 @@
 import { base32 } from "./base32";
 import { createHMAC } from "./hmac";
 
+export type OTPAlgorithm = "SHA-1" | "SHA-256" | "SHA-512";
+
 const defaultPeriod = 30;
 const defaultDigits = 6;
-const hmac = createHMAC("SHA-1");
+const defaultAlgorithm: OTPAlgorithm = "SHA-1";
+
+const otpAuthAlgorithm: Record<OTPAlgorithm, string> = {
+	"SHA-1": "SHA1",
+	"SHA-256": "SHA256",
+	"SHA-512": "SHA512",
+};
+
+type OTPHmac = ReturnType<typeof createHMAC<"none">>;
 
 /**
  * Secrets stay as bytes so `url()` can encode them synchronously.
@@ -25,6 +35,7 @@ function constantTimeEqualOTP(input: string, expected: string): boolean {
 }
 
 async function generateHOTP(
+	hmac: OTPHmac,
 	key: CryptoKey,
 	{
 		counter,
@@ -54,6 +65,7 @@ async function generateHOTP(
 }
 
 async function generateTOTP(
+	hmac: OTPHmac,
 	key: CryptoKey,
 	options?: {
 		period?: number;
@@ -64,10 +76,11 @@ async function generateTOTP(
 	const period = options?.period ?? defaultPeriod;
 	const milliseconds = period * 1000;
 	const counter = Math.floor(Date.now() / milliseconds);
-	return await generateHOTP(key, { counter, digits });
+	return await generateHOTP(hmac, key, { counter, digits });
 }
 
 async function verifyTOTP(
+	hmac: OTPHmac,
 	otp: string,
 	{
 		window = 1,
@@ -85,7 +98,7 @@ async function verifyTOTP(
 	const counter = Math.floor(Date.now() / milliseconds);
 	let matched = false;
 	for (let i = -window; i <= window; i++) {
-		const generatedOTP = await generateHOTP(key, {
+		const generatedOTP = await generateHOTP(hmac, key, {
 			counter: counter + i,
 			digits,
 		});
@@ -103,12 +116,14 @@ function generateQRCode({
 	secret,
 	digits = defaultDigits,
 	period = defaultPeriod,
+	algorithm = defaultAlgorithm,
 }: {
 	issuer: string;
 	account: string;
 	secret: OTPSecret;
 	digits?: number;
 	period?: number;
+	algorithm?: OTPAlgorithm;
 }) {
 	const encodedIssuer = encodeURIComponent(issuer);
 	const encodedAccountName = encodeURIComponent(account);
@@ -126,6 +141,9 @@ function generateQRCode({
 	if (period !== undefined) {
 		params.set("period", period.toString());
 	}
+	if (algorithm !== defaultAlgorithm) {
+		params.set("algorithm", otpAuthAlgorithm[algorithm]);
+	}
 	return `${baseURI}?${params.toString()}`;
 }
 
@@ -138,25 +156,40 @@ export const createOTP = (
 	opts?: {
 		digits?: number;
 		period?: number;
+		algorithm?: OTPAlgorithm;
 	},
 ) => {
 	const digits = opts?.digits ?? defaultDigits;
 	const period = opts?.period ?? defaultPeriod;
+	const algorithm = opts?.algorithm ?? defaultAlgorithm;
+	if (!(algorithm in otpAuthAlgorithm)) {
+		throw new TypeError(
+			`Unsupported OTP algorithm: ${String(algorithm)}. Expected one of SHA-1, SHA-256, SHA-512`,
+		);
+	}
+	const hmac = createHMAC(algorithm);
 	return {
 		hotp: async (counter: number) => {
 			const key = await hmac.importKey(secret, "sign");
-			return generateHOTP(key, { counter, digits });
+			return generateHOTP(hmac, key, { counter, digits });
 		},
 		totp: async () => {
 			const key = await hmac.importKey(secret, "sign");
-			return generateTOTP(key, { digits, period });
+			return generateTOTP(hmac, key, { digits, period });
 		},
 		verify: async (otp: string, options?: { window?: number }) => {
 			const key = await hmac.importKey(secret, "sign");
-			return verifyTOTP(otp, { key, digits, period, ...options });
+			return verifyTOTP(hmac, otp, { key, digits, period, ...options });
 		},
 		url: (issuer: string, account: string) => {
-			return generateQRCode({ issuer, account, secret, digits, period });
+			return generateQRCode({
+				issuer,
+				account,
+				secret,
+				digits,
+				period,
+				algorithm,
+			});
 		},
 	};
 };

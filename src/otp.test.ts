@@ -240,3 +240,111 @@ describe("OTP byte secrets", () => {
 		);
 	});
 });
+
+describe("OTP hash algorithms (RFC 6238)", () => {
+	afterEach(() => vi.useRealTimers());
+
+	const rfcSha256Bytes = new TextEncoder().encode(
+		"12345678901234567890123456789012",
+	);
+	const rfcSha512Bytes = new TextEncoder().encode(
+		"1234567890123456789012345678901234567890123456789012345678901234",
+	);
+
+	/** @see https://www.rfc-editor.org/rfc/rfc6238#appendix-B */
+	it.each([
+		[59, "46119246"],
+		[1111111109, "68084774"],
+		[1111111111, "67062674"],
+		[1234567890, "91819424"],
+		[2000000000, "90698825"],
+		[20000000000, "77737706"],
+	] as const)(
+		"matches RFC 6238 SHA-256 at %i seconds",
+		async (seconds, code) => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(seconds * 1000);
+			const otp = createOTP(rfcSha256Bytes, {
+				digits: 8,
+				algorithm: "SHA-256",
+			});
+			await expect(otp.totp()).resolves.toBe(code);
+			await expect(otp.verify(code, { window: 0 })).resolves.toBe(true);
+		},
+	);
+
+	/** @see https://www.rfc-editor.org/rfc/rfc6238#appendix-B */
+	it.each([
+		[59, "90693936"],
+		[1111111109, "25091201"],
+		[1111111111, "99943326"],
+		[1234567890, "93441116"],
+		[2000000000, "38618901"],
+		[20000000000, "47863826"],
+	] as const)(
+		"matches RFC 6238 SHA-512 at %i seconds",
+		async (seconds, code) => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(seconds * 1000);
+			const otp = createOTP(rfcSha512Bytes, {
+				digits: 8,
+				algorithm: "SHA-512",
+			});
+			await expect(otp.totp()).resolves.toBe(code);
+			await expect(otp.verify(code, { window: 0 })).resolves.toBe(true);
+		},
+	);
+
+	it("rejects codes generated with a different algorithm", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(1_234_567_890_000);
+		const sha256Code = await createOTP(rfcSha256Bytes, {
+			digits: 8,
+			algorithm: "SHA-256",
+		}).totp();
+		await expect(
+			createOTP(rfcSha256Bytes, { digits: 8, algorithm: "SHA-1" }).verify(
+				sha256Code,
+				{ window: 0 },
+			),
+		).resolves.toBe(false);
+		await expect(
+			createOTP(rfcSha256Bytes, { digits: 8, algorithm: "SHA-512" }).verify(
+				sha256Code,
+				{ window: 0 },
+			),
+		).resolves.toBe(false);
+	});
+
+	it("includes algorithm parameter in otpauth URL only for non-default algorithms", () => {
+		const secret = "1234567890";
+		expect(
+			new URL(createOTP(secret).url("App", "user")).searchParams.get(
+				"algorithm",
+			),
+		).toBeNull();
+		expect(
+			new URL(
+				createOTP(secret, { algorithm: "SHA-1" }).url("App", "user"),
+			).searchParams.get("algorithm"),
+		).toBeNull();
+		expect(
+			new URL(
+				createOTP(secret, { algorithm: "SHA-256" }).url("App", "user"),
+			).searchParams.get("algorithm"),
+		).toBe("SHA256");
+		expect(
+			new URL(
+				createOTP(secret, { algorithm: "SHA-512" }).url("App", "user"),
+			).searchParams.get("algorithm"),
+		).toBe("SHA512");
+	});
+
+	it("throws on unsupported algorithm", () => {
+		expect(() =>
+			createOTP("1234567890", {
+				algorithm: "MD5" as any,
+			}),
+		).toThrow("Unsupported OTP algorithm");
+	});
+});

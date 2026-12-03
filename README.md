@@ -250,7 +250,7 @@ const otp = await createOTP(secret, {
 
 ### Generating TOTP
 
-TOTP generates a one-time password based on the current time and a secret key. The time step is typically 30 seconds.
+TOTP generates a one-time password based on the current time and a secret key. The time step is typically 30 seconds. You can optionally configure the HMAC hash `algorithm` (`"SHA-1"`, `"SHA-256"`, or `"SHA-512"`, defaulting to `"SHA-1"`).
 
 ```ts
 import { createOTP } from "@better-auth/utils/otp";
@@ -258,6 +258,7 @@ const secret = "my-super-secret-key"
 const otp = await createOTP(secret, {
   digits: 6,
   period: 30,
+  algorithm: "SHA-256",
 }).totp();
 ```
 
