@@ -1,4 +1,5 @@
 import { base32 } from "./base32";
+import { constantTimeEqual } from "./bytes";
 import { createHMAC } from "./hmac";
 
 const defaultPeriod = 30;
@@ -21,19 +22,6 @@ const hmac = createHMAC("SHA-1");
  * A `CryptoKey` only exposes its bytes when extractable and fixes its own hash.
  */
 type OTPSecret = string | Uint8Array | ArrayBuffer;
-
-/**
- * loops over `expected.length` so timing never depends on input length
- *
- * @internal
- */
-function constantTimeEqualOTP(input: string, expected: string): boolean {
-	let difference = input.length ^ expected.length;
-	for (let i = 0; i < expected.length; i++) {
-		difference |= input.charCodeAt(i) ^ expected.charCodeAt(i);
-	}
-	return difference === 0;
-}
 
 async function generateHOTP(
 	key: CryptoKey,
@@ -100,7 +88,7 @@ async function verifyTOTP(
 			counter: counter + i,
 			digits,
 		});
-		matched = constantTimeEqualOTP(otp, generatedOTP) || matched;
+		matched = constantTimeEqual(otp, generatedOTP) || matched;
 	}
 	return matched;
 }

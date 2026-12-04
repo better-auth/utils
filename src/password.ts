@@ -1,4 +1,5 @@
 import { scryptAsync } from "@noble/hashes/scrypt.js";
+import { constantTimeEqual } from "./bytes";
 import { hex } from "./hex";
 
 const config = {
@@ -36,13 +37,5 @@ export async function verifyPassword(
 		throw new Error("Invalid password hash");
 	}
 	const targetKey = await generateKey(password, salt);
-	const derived = hex.encode(targetKey);
-	if (derived.length !== key.length) {
-		return false;
-	}
-	let difference = 0;
-	for (let i = 0; i < key.length; i++) {
-		difference |= derived.charCodeAt(i) ^ key.charCodeAt(i);
-	}
-	return difference === 0;
+	return constantTimeEqual(hex.encode(targetKey), key);
 }
