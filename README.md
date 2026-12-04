@@ -232,16 +232,12 @@ const exportedPublicKey = await ecdsa.exportKey(importedPublicKey, "spki");
 
 ## Post-Quantum
 
-RSA and elliptic-curve algorithms can be broken by a large quantum computer. Symmetric primitives and hashes are not affected in the same way.
+| Module | Post-quantum alternative |
+|--------|--------------------------|
+| [`rsa`](#rsa) encryption | [`ml-kem`](#ml-kem) |
+| [`rsa`](#rsa) signatures, [`ecdsa`](#ecdsa) | [`ml-dsa`](#ml-dsa) |
 
-| Module | Quantum-vulnerable | Use instead |
-|--------|--------------------|-------------|
-| [`rsa`](#rsa) | Yes (RSA-OAEP and RSA-PSS) | [`ml-kem`](#ml-kem) for encryption, [`ml-dsa`](#ml-dsa) for signatures |
-| [`ecdsa`](#ecdsa) | Yes | [`ml-dsa`](#ml-dsa) |
-| [`ml-kem`](#ml-kem) | No | |
-| [`ml-dsa`](#ml-dsa) | No | |
-| [`hash`](#hash), [`hmac`](#hmac), [`otp`](#otp), `password` (scrypt), [`random`](#random-string) | No | |
-| `base32`, [`base64`](#base64), [`hex`](#hex), [`binary`](#binary) | No (not cryptography) | |
+Symmetric modules such as `hash`, `hmac`, `otp`, and `password` need no replacement.
 
 ## ML-KEM
 
