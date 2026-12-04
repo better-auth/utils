@@ -7,7 +7,6 @@ type MLDSAParams = Algorithm & {
 	context?: BufferSource;
 };
 
-// A Record so that a new MLDSAParameterSet member must be listed here too.
 const parameterSets: Record<MLDSAParameterSet, true> = {
 	"ML-DSA-44": true,
 	"ML-DSA-65": true,
