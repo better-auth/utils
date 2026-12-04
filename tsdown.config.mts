@@ -13,6 +13,7 @@ export default defineConfig({
 		otp: "src/otp.ts",
 		random: "src/random.ts",
 		rsa: "src/rsa.ts",
+		"ml-kem": "src/ml-kem.ts",
 		password: "src/password.ts",
 		"password.node": "src/password.node.ts",
 	},

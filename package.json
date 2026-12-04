@@ -80,6 +80,10 @@
 			"import": "./dist/rsa.mjs",
 			"require": "./dist/rsa.cjs"
 		},
+		"./ml-kem": {
+			"import": "./dist/ml-kem.mjs",
+			"require": "./dist/ml-kem.cjs"
+		},
 		"./password": {
 			"workerd": {
 				"import": "./dist/password.node.mjs",

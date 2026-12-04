@@ -17,6 +17,7 @@ utilities provided by `@better-auth/utils`:
 | [**Random String**](#random-string) | Generate random strings with a specified length and charset. |
 | [**RSA**](#rsa)   | Perform encryption, decryption, signing, and verification with RSA keys. |
 | [**ECDSA**](#ecdsa) | Perform signing and verification with ECDSA keys. |
+| [**ML-KEM**](#ml-kem) | Establish a shared secret with post-quantum key encapsulation. |
 | [**OTP**](#otp) | Generate and verify one-time passwords.            |
 | [**Base64**](#base64) | Encode and decode data in base64 format.          |
 | [**Hex**](#hex)   | Encode and decode data in hexadecimal format.      |
@@ -227,6 +228,95 @@ const isValid = await ecdsa.verify(publicKey, {
   data: "Message to verify",
   hash: "SHA-256",
 });
+```
+
+## ML-KEM
+
+ML-KEM utilities provide post-quantum key encapsulation ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)). Use them instead of `rsa.encrypt` to protect data for a recipient's public key. RSA ciphertext recorded today can be decrypted once a large quantum computer exists, while ML-KEM is designed to stay secure against quantum computers.
+
+The sender encapsulates a random shared key with the recipient's public key and sends the ciphertext. The recipient decapsulates the ciphertext with the private key to get the same shared key. The shared key is 32 bytes. Derive the encryption key from it with HKDF, as in [Encrypting Data](#encrypting-data).
+
+ML-KEM needs runtime support for the post-quantum Web Crypto algorithms: Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, or Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, throw an error at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
+
+### Key Pair Generation
+
+Generate a key pair with `"ML-KEM-768"` (default) or `"ML-KEM-1024"`. The private key is returned in `pkcs8` format and the public key in `spki` format.
+
+```ts
+import { mlKem } from "@better-auth/utils/ml-kem";
+
+const { privateKey, publicKey } = await mlKem.generateKeyPair("ML-KEM-768");
+```
+
+### Importing Keys
+
+Import a `pkcs8` private key or an `spki` public key with the parameter set it was generated with. Private keys must be in the seed-only PKCS#8 form that `generateKeyPair` returns.
+
+```ts
+const recipientPrivateKey = await mlKem.importPrivateKey(privateKey, "ML-KEM-768");
+const recipientPublicKey = await mlKem.importPublicKey(publicKey, "ML-KEM-768");
+```
+
+### Encapsulation
+
+Encapsulate a new shared key with the recipient's public key. Send the `ciphertext` to the recipient and keep the `sharedKey` secret.
+
+```ts
+const { sharedKey, ciphertext } = await mlKem.encapsulate(recipientPublicKey);
+```
+
+### Decapsulation
+
+Decapsulate the ciphertext with the recipient's private key to get the same shared key.
+
+```ts
+const recipientSharedKey = await mlKem.decapsulate(recipientPrivateKey, ciphertext);
+```
+
+A modified ciphertext of the right length does not throw. It yields a different shared key, so decryption fails. ML-KEM does not authenticate the sender, so sign the message with ML-DSA when that matters.
+
+### Encrypting Data
+
+Derive an AES-GCM key from the shared key with HKDF, binding the `ciphertext` and the recipient public key in the salt. Send the `ciphertext`, `iv`, and `encrypted` data together.
+
+```ts
+const salt = await new Blob([ciphertext, publicKey]).arrayBuffer();
+const hkdfKey = await crypto.subtle.importKey("raw", sharedKey, "HKDF", false, ["deriveKey"]);
+const aesKey = await crypto.subtle.deriveKey(
+  {
+    name: "HKDF",
+    hash: "SHA-256",
+    salt,
+    info: new TextEncoder().encode("my-app encryption v1"),
+  },
+  hkdfKey,
+  {
+    name: "AES-GCM",
+    length: 256,
+  },
+  false,
+  ["encrypt"],
+);
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const encrypted = await crypto.subtle.encrypt(
+  {
+    name: "AES-GCM",
+    iv,
+  },
+  aesKey,
+  new TextEncoder().encode("Sensitive data"),
+);
+```
+
+The recipient derives the same key from `recipientSharedKey` with the `"decrypt"` usage and calls `crypto.subtle.decrypt` with the same `iv`.
+
+### Exporting Keys
+
+Export a key in `pkcs8`, `spki`, or `jwk` format. The key must be imported with `extractable` set to `true`. `jwk` export depends on the runtime.
+
+```ts
+const extractableKey = await mlKem.importPublicKey(publicKey, "ML-KEM-768", true);
+const exportedPublicKey = await mlKem.exportKey(extractableKey, "spki");
 ```
 
 ## OTP
