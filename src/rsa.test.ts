@@ -181,11 +181,41 @@ describe("rsa", () => {
 			);
 		});
 
-		it("keeps a jwk without ext extractable", async () => {
-			const jwk = await rsa.exportKey(signingKeys.publicKey, "jwk");
-			const key = await rsa.importKey({ ...jwk, ext: undefined }, "verify");
+		it.for([
+			["public", "verify"],
+			["private", "sign"],
+		] as const)(
+			"imports a %s jwk as non-extractable by default",
+			async ([type, usage]) => {
+				const jwk = await rsa.exportKey(signingKeys[`${type}Key`], "jwk");
+				const key = await rsa.importKey(jwk, usage);
 
-			expect(key.extractable).toBe(true);
+				expect(jwk.ext).toBe(true);
+				expect(key.extractable).toBe(false);
+			},
+		);
+
+		it.for([
+			["public", "verify"],
+			["private", "sign"],
+		] as const)(
+			"round trips a %s jwk imported as extractable",
+			async ([type, usage]) => {
+				const jwk = await rsa.exportKey(signingKeys[`${type}Key`], "jwk");
+				const key = await rsa.importKey(jwk, usage, "SHA-256", true);
+
+				expect(key.extractable).toBe(true);
+				await expect(rsa.exportKey(key, "jwk")).resolves.toEqual(jwk);
+			},
+		);
+
+		/** @see https://w3c.github.io/webcrypto/#rsa-pss-operations-import-key */
+		it("rejects importing a jwk marked non-extractable as extractable", async () => {
+			const jwk = await rsa.exportKey(signingKeys.publicKey, "jwk");
+
+			await expect(
+				rsa.importKey({ ...jwk, ext: false }, "verify", "SHA-256", true),
+			).rejects.toMatchObject({ name: "DataError" });
 		});
 	});
 

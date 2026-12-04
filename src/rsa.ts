@@ -56,6 +56,7 @@ export const rsa = {
 		key: JsonWebKey,
 		usage: keyof typeof algorithmByUsage = "encrypt",
 		hash: RSAHash = "SHA-256",
+		extractable = false,
 	) => {
 		return await getWebcryptoSubtle().importKey(
 			"jwk",
@@ -64,7 +65,7 @@ export const rsa = {
 				name: algorithmByUsage[usage],
 				hash: { name: hash },
 			},
-			key.ext ?? true,
+			extractable,
 			[usage],
 		);
 	},

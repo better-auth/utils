@@ -144,11 +144,12 @@ const signingJwk = await rsa.exportKey(signingKeyPair.publicKey, "jwk");
 
 ### Importing Keys
 
-Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`). `encrypt` and `decrypt` import an `RSA-OAEP` key, while `sign` and `verify` import an `RSA-PSS` key. The optional `hash` argument must match the JWK `alg`, such as `"SHA-384"` for `PS384`. A JWK without `alg` or `key_ops` can be imported for either encryption or signing, so keep separate keys for each.
+Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`). `encrypt` and `decrypt` import an `RSA-OAEP` key, while `sign` and `verify` import an `RSA-PSS` key. The optional `hash` argument must match the JWK `alg`, such as `"SHA-384"` for `PS384`. A JWK without `alg` or `key_ops` can be imported for either encryption or signing, so keep separate keys for each. Imported keys are not extractable by default, so pass `true` as the fourth argument if you need to export them again.
 
 ```ts
 const encryptionKey = await rsa.importKey(jwk, "encrypt");
 const verificationKey = await rsa.importKey(signingJwk, "verify");
+const exportableKey = await rsa.importKey(signingJwk, "verify", "SHA-256", true);
 ```
 
 ### Encryption
