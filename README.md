@@ -117,7 +117,7 @@ RSA utilities provide a simple interface to work with RSA cryptographic operatio
 
 ### Key Pair Generation
 
-You can generate RSA key pairs with specified parameters. By default, the `modulusLength` is 2048 bits and the hash algorithm is `SHA-256`.
+You can generate RSA key pairs with specified parameters. The `modulusLength` can be 2048, 3072, or 4096 bits. By default, the `modulusLength` is 2048 bits and the hash algorithm is `SHA-256`.
 
 ```ts
 import { rsa } from "@better-auth/utils/rsa";

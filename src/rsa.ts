@@ -6,7 +6,7 @@ type ExportFormat = "jwk" | "spki" | "pkcs8";
 const keyPairGenerator =
 	(name: "RSA-OAEP" | "RSA-PSS", usages: KeyUsage[]) =>
 	async (
-		modulusLength: 2048 | 4096 = 2048,
+		modulusLength: 2048 | 3072 | 4096 = 2048,
 		hash: "SHA-256" | "SHA-384" | "SHA-512" = "SHA-256",
 	) => {
 		return await getWebcryptoSubtle().generateKey(
