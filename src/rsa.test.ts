@@ -259,22 +259,47 @@ describe("rsa", () => {
 			).resolves.toBe(false);
 		});
 
-		it("uses a 32-byte salt by default", async () => {
-			const signature = await rsa.sign(signingKeys.privateKey, message);
+		it.for([
+			["SHA-256", 32, 0],
+			["SHA-384", 48, 32],
+			["SHA-512", 64, 32],
+		] as const)(
+			"signs %s with a %i-byte salt by default",
+			async ([hash, saltLength, otherSaltLength]) => {
+				const { privateKey, publicKey } = await rsa.generateSigningKeyPair(
+					2048,
+					hash,
+				);
+				const signature = await rsa.sign(privateKey, message);
+
+				await expect(
+					rsa.verify(publicKey, { signature, data: message }),
+				).resolves.toBe(true);
+				await expect(
+					rsa.verify(publicKey, { signature, data: message, saltLength }),
+				).resolves.toBe(true);
+				await expect(
+					rsa.verify(publicKey, {
+						signature,
+						data: message,
+						saltLength: otherSaltLength,
+					}),
+				).resolves.toBe(false);
+			},
+		);
+
+		it("uses an explicit salt length as given", async () => {
+			const { privateKey, publicKey } = await rsa.generateSigningKeyPair(
+				2048,
+				"SHA-384",
+			);
+			const signature = await rsa.sign(privateKey, message, 32);
 
 			await expect(
-				rsa.verify(signingKeys.publicKey, {
-					signature,
-					data: message,
-					saltLength: 32,
-				}),
+				rsa.verify(publicKey, { signature, data: message, saltLength: 32 }),
 			).resolves.toBe(true);
 			await expect(
-				rsa.verify(signingKeys.publicKey, {
-					signature,
-					data: message,
-					saltLength: 0,
-				}),
+				rsa.verify(publicKey, { signature, data: message }),
 			).resolves.toBe(false);
 		});
 
@@ -299,6 +324,21 @@ describe("rsa", () => {
 			).resolves.toBe(true);
 			await expect(
 				rsa.verify(publicKey, { signature, data: message, saltLength: 48 }),
+			).resolves.toBe(true);
+		});
+
+		it("verifies the RFC 7520 PS384 example with the default salt", async () => {
+			const publicKey = await rsa.importKey(
+				rfc7520.publicKey,
+				"verify",
+				"SHA-384",
+			);
+
+			await expect(
+				rsa.verify(publicKey, {
+					signature: base64Url.decode(rfc7520.signature),
+					data: rfc7520.signingInput,
+				}),
 			).resolves.toBe(true);
 		});
 
