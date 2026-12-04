@@ -362,7 +362,7 @@ Verify a signature against the original data using the ML-DSA public key. Pass t
 ```ts
 const isValid = await mlDsa.verify(verifyingKey, {
   signature,
-  data: "Message to verify",
+  data: "Message to sign",
 });
 ```
 
