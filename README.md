@@ -126,6 +126,12 @@ const keyPair = await rsa.generateKeyPair(2048, "SHA-256");
 const { publicKey, privateKey } = keyPair;
 ```
 
+`generateKeyPair` creates an `RSA-OAEP` key pair for encryption and decryption. For signing and verification, generate an `RSA-PSS` key pair with `generateSigningKeyPair`, which takes the same parameters.
+
+```ts
+const signingKeyPair = await rsa.generateSigningKeyPair(2048, "SHA-256");
+```
+
 ### Exporting Keys
 
 Export a public or private key in your preferred format.
@@ -133,14 +139,16 @@ Export a public or private key in your preferred format.
 ```ts
 const jwk = await rsa.exportKey(publicKey, "jwk");
 const spki = await rsa.exportKey(publicKey, "spki");
+const signingJwk = await rsa.exportKey(signingKeyPair.publicKey, "jwk");
 ```
 
 ### Importing Keys
 
-Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`).
+Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`). `encrypt` and `decrypt` import an `RSA-OAEP` key, while `sign` and `verify` import an `RSA-PSS` key.
 
 ```ts
-const importedKey = await rsa.importKey(jwk, "encrypt");
+const encryptionKey = await rsa.importKey(jwk, "encrypt");
+const verificationKey = await rsa.importKey(signingJwk, "verify");
 ```
 
 ### Encryption
@@ -162,18 +170,18 @@ const originalText = new TextDecoder().decode(decryptedData);
 
 ### Signing
 
-Sign a message using the RSA private key. Input can be a string, `ArrayBuffer`, or `TypedArray`.
+Sign a message using the private key from `generateSigningKeyPair`. Input can be a string, `ArrayBuffer`, or `TypedArray`.
 
 ```ts
-const signature = await rsa.sign(privateKey, "Message to sign");
+const signature = await rsa.sign(signingKeyPair.privateKey, "Message to sign");
 ```
 
 ### Verifying
 
-Verify a signature against the original data using the RSA public key.
+Verify a signature against the original data using the public key from `generateSigningKeyPair`.
 
 ```ts
-const isValid = await rsa.verify(publicKey, {
+const isValid = await rsa.verify(signingKeyPair.publicKey, {
   signature,
   data: "Message to sign",
 });

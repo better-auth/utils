@@ -3,22 +3,27 @@ import { toBufferSource } from "./bytes";
 
 type ExportFormat = "jwk" | "spki" | "pkcs8";
 
-export const rsa = {
-	generateKeyPair: async (
+const keyPairGenerator =
+	(name: "RSA-OAEP" | "RSA-PSS", usages: KeyUsage[]) =>
+	async (
 		modulusLength: 2048 | 4096 = 2048,
 		hash: "SHA-256" | "SHA-384" | "SHA-512" = "SHA-256",
 	) => {
 		return await getWebcryptoSubtle().generateKey(
 			{
-				name: "RSA-OAEP",
+				name,
 				modulusLength,
 				publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
 				hash: { name: hash },
 			},
 			true,
-			["encrypt", "decrypt"],
+			usages,
 		);
-	},
+	};
+
+export const rsa = {
+	generateKeyPair: keyPairGenerator("RSA-OAEP", ["encrypt", "decrypt"]),
+	generateSigningKeyPair: keyPairGenerator("RSA-PSS", ["sign", "verify"]),
 	exportKey: async <E extends ExportFormat>(
 		key: CryptoKey,
 		format: E,
@@ -30,14 +35,14 @@ export const rsa = {
 	},
 	importKey: async (
 		key: JsonWebKey,
-		usage: "encrypt" | "decrypt" = "encrypt",
+		usage: "encrypt" | "decrypt" | "sign" | "verify" = "encrypt",
 		hash: "SHA-256" | "SHA-384" | "SHA-512" = "SHA-256",
 	) => {
 		return await getWebcryptoSubtle().importKey(
 			"jwk",
 			key,
 			{
-				name: "RSA-OAEP",
+				name: usage === "sign" || usage === "verify" ? "RSA-PSS" : "RSA-OAEP",
 				hash: { name: hash },
 			},
 			true,

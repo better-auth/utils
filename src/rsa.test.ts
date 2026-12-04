@@ -1,151 +1,286 @@
-import { rsa } from "./rsa"; // Import the RSA module
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { base64Url } from "./base64";
+import { rsa } from "./rsa";
 
-describe("RSA Module", () => {
-	const mockKeyPair = {
-		publicKey: {} as CryptoKey,
-		privateKey: {} as CryptoKey,
-	};
+const message = "Message to sign";
+const encryptionKeys = await rsa.generateKeyPair();
+const signingKeys = await rsa.generateSigningKeyPair();
 
-	beforeEach(() => {
-		vi.spyOn(globalThis.crypto.subtle, "generateKey").mockResolvedValue(
-			mockKeyPair,
-		);
-		vi.spyOn(globalThis.crypto.subtle, "exportKey").mockResolvedValue(
-			new ArrayBuffer(16),
-		);
-		vi.spyOn(globalThis.crypto.subtle, "importKey").mockResolvedValue(
-			mockKeyPair.publicKey,
-		);
-		vi.spyOn(globalThis.crypto.subtle, "encrypt").mockResolvedValue(
-			new ArrayBuffer(16),
-		);
-		vi.spyOn(globalThis.crypto.subtle, "decrypt").mockResolvedValue(
-			new ArrayBuffer(16),
-		);
-		vi.spyOn(globalThis.crypto.subtle, "sign").mockResolvedValue(
-			new ArrayBuffer(16),
-		);
-		vi.spyOn(globalThis.crypto.subtle, "verify").mockResolvedValue(true);
-	});
+// RFC 7520 section 3.4 public key and the section 4.2 PS384 example.
+const rfc7520 = {
+	publicKey: {
+		kty: "RSA",
+		kid: "bilbo.baggins@hobbiton.example",
+		use: "sig",
+		n: "n4EPtAOCc9AlkeQHPzHStgAbgs7bTZLwUBZdR8_KuKPEHLd4rHVTeT-O-XV2jRojdNhxJWTDvNd7nqQ0VEiZQHz_AJmSCpMaJMRBSFKrKb2wqVwGU_NsYOYL-QtiWN2lbzcEe6XC0dApr5ydQLrHqkHHig3RBordaZ6Aj-oBHqFEHYpPe7Tpe-OfVfHd1E6cS6M1FZcD1NNLYD5lFHpPI9bTwJlsde3uhGqC0ZCuEHg8lhzwOHrtIQbS0FVbb9k3-tVTU4fg_3L_vniUFAKwuCLqKnS2BYwdq_mzSnbLY7h_qixoR7jig3__kRhuaxwUkRz5iaiQkqgc5gHdrNP5zw",
+		e: "AQAB",
+	},
+	signingInput:
+		"eyJhbGciOiJQUzM4NCIsImtpZCI6ImJpbGJvLmJhZ2dpbnNAaG9iYml0b24uZXhhbXBsZSJ9.SXTigJlzIGEgZGFuZ2Vyb3VzIGJ1c2luZXNzLCBGcm9kbywgZ29pbmcgb3V0IHlvdXIgZG9vci4gWW91IHN0ZXAgb250byB0aGUgcm9hZCwgYW5kIGlmIHlvdSBkb24ndCBrZWVwIHlvdXIgZmVldCwgdGhlcmXigJlzIG5vIGtub3dpbmcgd2hlcmUgeW91IG1pZ2h0IGJlIHN3ZXB0IG9mZiB0by4",
+	signature:
+		"cu22eBqkYDKgIlTpzDXGvaFfz6WGoz7fUDcfT0kkOy42miAh2qyBzk1xEsnk2IpN6-tPid6VrklHkqsGqDqHCdP6O8TTB5dDDItllVo6_1OLPpcbUrhiUSMxbbXUvdvWXzg-UD8biiReQFlfz28zGWVsdiNAUf8ZnyPEgVFn442ZdNqiVJRmBqrYRXe8P_ijQ7p8Vdz0TTrxUeT3lm8d9shnr2lfJT8ImUjvAA2Xez2Mlp8cBE5awDzT0qI0n6uiP1aCN_2_jLAeQTlqRHtfa64QQSUmFAAjVKPbByi7xho0uTOcbH510a6GYmJUAfmWjwZ6oD4ifKo8DYM-X72Eaw",
+};
 
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
+const modulusBits = async (key: CryptoKey) => {
+	const { n = "" } = await rsa.exportKey(key, "jwk");
+	return base64Url.decode(n).length * 8;
+};
 
+describe("rsa", () => {
 	describe("generateKeyPair", () => {
-		it("should generate an RSA key pair", async () => {
-			const keyPair = await rsa.generateKeyPair();
+		it("generates an RSA-OAEP key pair with a 2048-bit modulus and SHA-256 by default", async () => {
+			const { publicKey, privateKey } = encryptionKeys;
 
-			expect(keyPair).toBe(mockKeyPair);
-			expect(globalThis.crypto.subtle.generateKey).toHaveBeenCalledWith(
-				expect.objectContaining({
-					name: "RSA-OAEP",
-					modulusLength: 2048,
-					publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
-					hash: { name: "SHA-256" },
-				}),
-				true,
-				["encrypt", "decrypt"],
-			);
+			expect(publicKey.algorithm).toMatchObject({
+				name: "RSA-OAEP",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
+				hash: { name: "SHA-256" },
+			});
+			expect(publicKey.usages).toEqual(["encrypt"]);
+			expect(privateKey.usages).toEqual(["decrypt"]);
+			await expect(modulusBits(publicKey)).resolves.toBe(2048);
+		});
+
+		it.for([4096] as const)(
+			"generates a %i-bit modulus",
+			async (modulusLength) => {
+				const { publicKey } = await rsa.generateKeyPair(
+					modulusLength,
+					"SHA-512",
+				);
+
+				expect(publicKey.algorithm).toMatchObject({
+					modulusLength,
+					hash: { name: "SHA-512" },
+				});
+				await expect(modulusBits(publicKey)).resolves.toBe(modulusLength);
+			},
+		);
+	});
+
+	describe("generateSigningKeyPair", () => {
+		it("generates an RSA-PSS key pair with a 2048-bit modulus and SHA-256 by default", async () => {
+			const { publicKey, privateKey } = signingKeys;
+
+			expect(publicKey.algorithm).toMatchObject({
+				name: "RSA-PSS",
+				modulusLength: 2048,
+				hash: { name: "SHA-256" },
+			});
+			expect(publicKey.usages).toEqual(["verify"]);
+			expect(privateKey.usages).toEqual(["sign"]);
+			await expect(modulusBits(publicKey)).resolves.toBe(2048);
 		});
 	});
 
 	describe("exportKey", () => {
-		it("should export a key in the given format", async () => {
-			const exportedKey = await rsa.exportKey(mockKeyPair.publicKey, "jwk");
-
-			expect(exportedKey).toBeInstanceOf(ArrayBuffer);
-			expect(globalThis.crypto.subtle.exportKey).toHaveBeenCalledWith(
-				"jwk",
-				mockKeyPair.publicKey,
+		it("exports the same key as jwk, spki and pkcs8", async () => {
+			const { publicKey, privateKey } = encryptionKeys;
+			const algorithm = { name: "RSA-OAEP", hash: "SHA-256" };
+			const jwk = await rsa.exportKey(publicKey, "jwk");
+			const spki = await rsa.exportKey(publicKey, "spki");
+			const pkcs8 = await rsa.exportKey(privateKey, "pkcs8");
+			const fromSpki = await crypto.subtle.importKey(
+				"spki",
+				spki,
+				algorithm,
+				true,
+				["encrypt"],
 			);
+			const fromPkcs8 = await crypto.subtle.importKey(
+				"pkcs8",
+				pkcs8,
+				algorithm,
+				true,
+				["decrypt"],
+			);
+
+			expect(jwk).toMatchObject({
+				kty: "RSA",
+				alg: "RSA-OAEP-256",
+				e: "AQAB",
+			});
+			await expect(rsa.exportKey(fromSpki, "jwk")).resolves.toMatchObject({
+				n: jwk.n,
+			});
+			await expect(rsa.exportKey(fromPkcs8, "jwk")).resolves.toMatchObject({
+				n: jwk.n,
+			});
 		});
 	});
 
 	describe("importKey", () => {
-		it("should import a key from JWK format", async () => {
-			const mockJWK: JsonWebKey = {
-				kty: "RSA",
-				e: "AQAB",
-				n: "some-modulus",
-				alg: "RSA-OAEP",
-			};
-
-			const importedKey = await rsa.importKey(mockJWK, "encrypt");
-
-			expect(importedKey).toBe(mockKeyPair.publicKey);
-			expect(globalThis.crypto.subtle.importKey).toHaveBeenCalledWith(
-				"jwk",
-				mockJWK,
-				expect.objectContaining({ name: "RSA-OAEP" }),
-				true,
-				["encrypt"],
+		it("imports a public jwk for encrypt by default", async () => {
+			const key = await rsa.importKey(
+				await rsa.exportKey(encryptionKeys.publicKey, "jwk"),
 			);
+
+			expect(key.algorithm.name).toBe("RSA-OAEP");
+			expect(key.usages).toEqual(["encrypt"]);
 		});
-	});
 
-	describe("encrypt", () => {
-		it("should encrypt data using RSA-OAEP", async () => {
-			const data = "test data";
-			const encryptedData = await rsa.encrypt(mockKeyPair.publicKey, data);
-
-			expect(encryptedData).toBeInstanceOf(ArrayBuffer);
-			expect(globalThis.crypto.subtle.encrypt).toHaveBeenCalledWith(
-				{ name: "RSA-OAEP" },
-				mockKeyPair.publicKey,
-				new TextEncoder().encode(data),
+		it("imports jwks that encrypt and decrypt", async () => {
+			const publicKey = await rsa.importKey(
+				await rsa.exportKey(encryptionKeys.publicKey, "jwk"),
+				"encrypt",
 			);
+			const privateKey = await rsa.importKey(
+				await rsa.exportKey(encryptionKeys.privateKey, "jwk"),
+				"decrypt",
+			);
+			const encrypted = await rsa.encrypt(publicKey, "Sensitive data");
+			const decrypted = await rsa.decrypt(privateKey, encrypted);
+
+			expect(new TextDecoder().decode(decrypted)).toBe("Sensitive data");
 		});
-	});
 
-	describe("decrypt", () => {
-		it("should decrypt data using RSA-OAEP", async () => {
-			const encryptedData = new ArrayBuffer(16);
-			const decryptedData = await rsa.decrypt(
-				mockKeyPair.privateKey,
-				encryptedData,
+		it("imports jwks that sign and verify", async () => {
+			const privateKey = await rsa.importKey(
+				await rsa.exportKey(signingKeys.privateKey, "jwk"),
+				"sign",
 			);
+			const publicKey = await rsa.importKey(
+				await rsa.exportKey(signingKeys.publicKey, "jwk"),
+				"verify",
+			);
+			const signature = await rsa.sign(privateKey, message);
 
-			expect(decryptedData).toBeInstanceOf(ArrayBuffer);
-			expect(globalThis.crypto.subtle.decrypt).toHaveBeenCalledWith(
-				{ name: "RSA-OAEP" },
-				mockKeyPair.privateKey,
-				encryptedData,
-			);
+			expect(privateKey.algorithm.name).toBe("RSA-PSS");
+			await expect(
+				rsa.verify(publicKey, { signature, data: message }),
+			).resolves.toBe(true);
+			await expect(
+				rsa.verify(signingKeys.publicKey, { signature, data: message }),
+			).resolves.toBe(true);
 		});
-	});
 
-	describe("sign", () => {
-		it("should sign data using RSA-PSS", async () => {
-			const data = "test data";
-			const signature = await rsa.sign(mockKeyPair.privateKey, data);
+		it("rejects an RSA-OAEP jwk for sign", async () => {
+			const jwk = await rsa.exportKey(encryptionKeys.privateKey, "jwk");
 
-			expect(signature).toBeInstanceOf(ArrayBuffer);
-			expect(globalThis.crypto.subtle.sign).toHaveBeenCalledWith(
-				{ name: "RSA-PSS", saltLength: 32 },
-				mockKeyPair.privateKey,
-				new TextEncoder().encode(data),
-			);
-		});
-	});
-
-	describe("verify", () => {
-		it("should verify data using RSA-PSS", async () => {
-			const signature = new ArrayBuffer(16);
-			const data = "test data";
-			const isValid = await rsa.verify(mockKeyPair.publicKey, {
-				signature,
-				data,
+			await expect(rsa.importKey(jwk, "sign")).rejects.toMatchObject({
+				name: "DataError",
 			});
+		});
+	});
 
-			expect(isValid).toBe(true);
-			expect(globalThis.crypto.subtle.verify).toHaveBeenCalledWith(
-				{ name: "RSA-PSS", saltLength: 32 },
-				mockKeyPair.publicKey,
-				signature,
-				new TextEncoder().encode(data),
+	describe("encrypt and decrypt", () => {
+		it.for([
+			["a string", "Sensitive data"],
+			["an ArrayBuffer", new TextEncoder().encode("Sensitive data").buffer],
+			["a Uint8Array", new TextEncoder().encode("Sensitive data")],
+		] as const)("round trips %s", async ([, data]) => {
+			const encrypted = await rsa.encrypt(encryptionKeys.publicKey, data);
+			const decrypted = await rsa.decrypt(
+				encryptionKeys.privateKey,
+				new Uint8Array(encrypted),
 			);
+
+			expect(encrypted.byteLength).toBe(256);
+			expect(new TextDecoder().decode(decrypted)).toBe("Sensitive data");
+		});
+
+		it("rejects decryption with another private key", async () => {
+			const { privateKey } = await rsa.generateKeyPair();
+			const encrypted = await rsa.encrypt(
+				encryptionKeys.publicKey,
+				"Sensitive data",
+			);
+
+			await expect(rsa.decrypt(privateKey, encrypted)).rejects.toMatchObject({
+				name: "OperationError",
+			});
+		});
+	});
+
+	describe("sign and verify", () => {
+		it("verifies a signature over the signed data", async () => {
+			const signature = await rsa.sign(signingKeys.privateKey, message);
+
+			expect(signature.byteLength).toBe(256);
+			await expect(
+				rsa.verify(signingKeys.publicKey, { signature, data: message }),
+			).resolves.toBe(true);
+		});
+
+		it("returns false for tampered data", async () => {
+			const signature = await rsa.sign(signingKeys.privateKey, message);
+
+			await expect(
+				rsa.verify(signingKeys.publicKey, {
+					signature,
+					data: "Tampered message",
+				}),
+			).resolves.toBe(false);
+		});
+
+		it("returns false for a tampered signature", async () => {
+			const signature = new Uint8Array(
+				await rsa.sign(signingKeys.privateKey, message),
+			);
+			signature[0] ^= 1;
+
+			await expect(
+				rsa.verify(signingKeys.publicKey, { signature, data: message }),
+			).resolves.toBe(false);
+		});
+
+		it("returns false for another key pair's public key", async () => {
+			const { publicKey } = await rsa.generateSigningKeyPair();
+			const signature = await rsa.sign(signingKeys.privateKey, message);
+
+			await expect(
+				rsa.verify(publicKey, { signature, data: message }),
+			).resolves.toBe(false);
+		});
+
+		it("uses a 32-byte salt by default", async () => {
+			const signature = await rsa.sign(signingKeys.privateKey, message);
+
+			await expect(
+				rsa.verify(signingKeys.publicKey, {
+					signature,
+					data: message,
+					saltLength: 32,
+				}),
+			).resolves.toBe(true);
+			await expect(
+				rsa.verify(signingKeys.publicKey, {
+					signature,
+					data: message,
+					saltLength: 0,
+				}),
+			).resolves.toBe(false);
+		});
+
+		it("verifies PS384 with an explicit 48-byte salt", async () => {
+			const rfcKey = await rsa.importKey(
+				rfc7520.publicKey,
+				"verify",
+				"SHA-384",
+			);
+			const { privateKey, publicKey } = await rsa.generateSigningKeyPair(
+				2048,
+				"SHA-384",
+			);
+			const signature = await rsa.sign(privateKey, message, 48);
+
+			await expect(
+				rsa.verify(rfcKey, {
+					signature: base64Url.decode(rfc7520.signature),
+					data: rfc7520.signingInput,
+					saltLength: 48,
+				}),
+			).resolves.toBe(true);
+			await expect(
+				rsa.verify(publicKey, { signature, data: message, saltLength: 48 }),
+			).resolves.toBe(true);
+		});
+
+		it("rejects signing with an RSA-OAEP key", async () => {
+			await expect(
+				rsa.sign(encryptionKeys.privateKey, message),
+			).rejects.toMatchObject({ name: "InvalidAccessError" });
 		});
 	});
 });
