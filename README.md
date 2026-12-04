@@ -144,7 +144,7 @@ const signingJwk = await rsa.exportKey(signingKeyPair.publicKey, "jwk");
 
 ### Importing Keys
 
-Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`). `encrypt` and `decrypt` import an `RSA-OAEP` key, while `sign` and `verify` import an `RSA-PSS` key.
+Import a key in the `jwk` format for specific usage (`encrypt`, `decrypt`, `sign`, or `verify`). `encrypt` and `decrypt` import an `RSA-OAEP` key, while `sign` and `verify` import an `RSA-PSS` key. The optional `hash` argument must match the JWK `alg`, such as `"SHA-384"` for `PS384`. A JWK without `alg` or `key_ops` can be imported for either encryption or signing, so keep separate keys for each.
 
 ```ts
 const encryptionKey = await rsa.importKey(jwk, "encrypt");
@@ -153,7 +153,7 @@ const verificationKey = await rsa.importKey(signingJwk, "verify");
 
 ### Encryption
 
-Encrypt sensitive data using an RSA public key. Input can be a string, `ArrayBuffer`, `TypedArray` or `string`.
+Encrypt sensitive data using an RSA public key. Input can be a string, `ArrayBuffer`, or `TypedArray`. RSA-OAEP encrypts at most 190 bytes with a 2048-bit key and `SHA-256`, so encrypt larger data with AES-GCM or use [`ml-kem`](#ml-kem).
 
 ```ts
 const encryptedData = await rsa.encrypt(publicKey, "Sensitive data");
@@ -170,7 +170,7 @@ const originalText = new TextDecoder().decode(decryptedData);
 
 ### Signing
 
-Sign a message using the private key from `generateSigningKeyPair`. Input can be a string, `ArrayBuffer`, or `TypedArray`.
+Sign a message using the private key from `generateSigningKeyPair`. Input can be a string, `ArrayBuffer`, or `TypedArray`. The salt length defaults to 32 bytes. To interoperate with PS384 or PS512, generate or import the key with `SHA-384` or `SHA-512` and pass 48 or 64 as `saltLength`.
 
 ```ts
 const signature = await rsa.sign(signingKeyPair.privateKey, "Message to sign");
