@@ -2,10 +2,22 @@ import type { ExportKeyFormat, MLDSAParameterSet, TypedArray } from "./type";
 import { toBufferSource } from "./bytes";
 import { getWebcryptoSubtle } from "./index";
 
+// TypeScript's DOM types do not declare the ML-DSA context member yet.
+type MLDSAParams = Algorithm & {
+	context?: BufferSource;
+};
+
+// A Record so that a new MLDSAParameterSet member must be listed here too.
+const parameterSets: Record<MLDSAParameterSet, true> = {
+	"ML-DSA-44": true,
+	"ML-DSA-65": true,
+	"ML-DSA-87": true,
+};
+
 // Take the parameter set from the key, but never run another algorithm.
 function parameterSetOf(key: CryptoKey) {
 	const { name } = key.algorithm;
-	if (!name.startsWith("ML-DSA-")) {
+	if (!Object.hasOwn(parameterSets, name)) {
 		throw new TypeError(`Expected an ML-DSA key, got ${name}`);
 	}
 	return name;
@@ -55,15 +67,22 @@ export const mlDsa = {
 			["verify"],
 		);
 	},
-	// Pure ML-DSA with an empty context, the Web Crypto default.
+	// Pure ML-DSA. Without a context, Web Crypto uses the empty context.
 	sign: async (
 		privateKey: CryptoKey,
 		data: ArrayBuffer | TypedArray | string,
+		{
+			context,
+		}: {
+			context?: ArrayBuffer | TypedArray;
+		} = {},
 	): Promise<ArrayBuffer> => {
+		const params: MLDSAParams = {
+			name: parameterSetOf(privateKey),
+			context: context && toBufferSource(context),
+		};
 		return await getWebcryptoSubtle().sign(
-			{
-				name: parameterSetOf(privateKey),
-			},
+			params,
 			privateKey,
 			toBufferSource(data),
 		);
@@ -73,15 +92,19 @@ export const mlDsa = {
 		{
 			signature,
 			data,
+			context,
 		}: {
 			signature: ArrayBuffer | TypedArray;
 			data: ArrayBuffer | TypedArray | string;
+			context?: ArrayBuffer | TypedArray;
 		},
 	): Promise<boolean> => {
+		const params: MLDSAParams = {
+			name: parameterSetOf(publicKey),
+			context: context && toBufferSource(context),
+		};
 		return await getWebcryptoSubtle().verify(
-			{
-				name: parameterSetOf(publicKey),
-			},
+			params,
 			publicKey,
 			toBufferSource(signature),
 			toBufferSource(data),

@@ -322,7 +322,7 @@ const exportedPublicKey = await mlKem.exportKey(extractableKey, "spki");
 
 ## ML-DSA
 
-ML-DSA utilities provide key pair generation, signing, and verification with ML-DSA (FIPS 204), a post-quantum signature algorithm. The API has the same shape as [ECDSA](#ecdsa). Signatures use pure ML-DSA with an empty context.
+ML-DSA utilities provide key pair generation, signing, and verification with ML-DSA (FIPS 204), a post-quantum signature algorithm. The API has the same shape as [ECDSA](#ecdsa). Signatures use pure ML-DSA, with an empty context unless you pass one.
 
 ML-DSA runs on Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, and Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, reject at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
 
@@ -336,9 +336,11 @@ import { mlDsa } from "@better-auth/utils/ml-dsa";
 const { privateKey, publicKey } = await mlDsa.generateKeyPair("ML-DSA-65");
 ```
 
+Signatures are 2420, 3309, and 4627 bytes for ML-DSA-44, ML-DSA-65, and ML-DSA-87, much larger than ECDSA signatures.
+
 ### Importing Keys
 
-Import an ML-DSA private key in `pkcs8` format or a public key in `spki` format. Pass `true` as the third argument to make the key exportable. Importing a key with a different parameter set than the one it was encoded for rejects with a `DataError`.
+Import an ML-DSA private key in `pkcs8` format or a public key in `spki` format. Pass `true` as the third argument to make the key exportable. Importing a key with a different parameter set than the one it was encoded for rejects with a `DataError`. Private keys must be in the seed-only PKCS#8 form that `generateKeyPair` returns.
 
 ```ts
 const signingKey = await mlDsa.importPrivateKey(privateKey, "ML-DSA-65");
@@ -347,7 +349,7 @@ const verifyingKey = await mlDsa.importPublicKey(publicKey, "ML-DSA-65", true);
 
 ### Signing
 
-Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or typed array. Signatures are randomized, so signing the same data twice gives different signatures.
+Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or typed array. Signatures are randomized, so signing the same data twice gives different signatures. Pass `{ context }` with up to 255 bytes to bind a signature to one purpose. Leave it out for JOSE and COSE.
 
 ```ts
 const signature = await mlDsa.sign(signingKey, "Message to sign");
@@ -355,7 +357,7 @@ const signature = await mlDsa.sign(signingKey, "Message to sign");
 
 ### Verifying
 
-Verify a signature against the original data using the ML-DSA public key. Keys of other algorithms are rejected with a `TypeError`.
+Verify a signature against the original data using the ML-DSA public key. Pass the same `context` that was used for signing, if any. Keys of other algorithms are rejected with a `TypeError`.
 
 ```ts
 const isValid = await mlDsa.verify(verifyingKey, {
