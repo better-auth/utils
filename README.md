@@ -245,7 +245,9 @@ const exportedPublicKey = await ecdsa.exportKey(importedPublicKey, "spki");
 | [`rsa`](#rsa) encryption | [`ml-kem`](#ml-kem) |
 | [`rsa`](#rsa) signatures, [`ecdsa`](#ecdsa) | [`ml-dsa`](#ml-dsa) |
 
-Symmetric modules such as `hash`, `hmac`, `otp`, and `password` need no replacement.
+Symmetric modules such as `hash`, `hmac`, `otp`, and `password` need no replacement when using 256-bit or larger hashes and keys (such as `SHA-256` or `SHA-512` rather than `SHA-1`).
+
+`ml-kem` provides pure ML-KEM (FIPS 203). During the post-quantum transition, systems that also want a classical fallback (such as `MLKEM768-X25519`) should consider a hybrid KEM where runtime support is available.
 
 ## ML-KEM
 
@@ -253,58 +255,69 @@ ML-KEM utilities provide post-quantum key encapsulation ([FIPS 203](https://csrc
 
 The sender encapsulates a random shared key with the recipient's public key and sends the ciphertext. The recipient decapsulates the ciphertext with the private key to get the same shared key. The shared key is 32 bytes. Derive the encryption key from it with HKDF, as in [Encrypting Data](#encrypting-data).
 
-ML-KEM needs runtime support for the post-quantum Web Crypto algorithms: Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, or Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, throw an error at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
+| Parameter set | Raw public key | Raw seed | Ciphertext |
+|---------------|----------------|----------|------------|
+| `ML-KEM-768` | 1184 bytes | 64 bytes | 1088 bytes |
+| `ML-KEM-1024` | 1568 bytes | 64 bytes | 1568 bytes |
+
+ML-KEM needs runtime support for the post-quantum Web Crypto algorithms: Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, or Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, reject with a `NotSupportedError` at the call. Check support at runtime with `await mlKem.isSupported()`. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
 
 ### Key Pair Generation
 
-Generate a key pair with `"ML-KEM-768"` (default) or `"ML-KEM-1024"`. The private key is returned in `pkcs8` format and the public key in `spki` format.
+Generate a key pair with `"ML-KEM-768"` (default) or `"ML-KEM-1024"`. `generateKeyPair` returns the private key in `pkcs8` format and the public key in `spki` format. For ephemeral or in-memory keys that should stay non-extractable, use `generateCryptoKeyPair`.
 
 ```ts
 import { mlKem } from "@better-auth/utils/ml-kem";
 
 const { privateKey, publicKey } = await mlKem.generateKeyPair("ML-KEM-768");
+const ephemeralKeyPair = await mlKem.generateCryptoKeyPair("ML-KEM-768");
 ```
 
 ### Importing Keys
 
-Import a `pkcs8` private key or an `spki` public key with the parameter set it was generated with. Private keys must be in the seed-only PKCS#8 form that `generateKeyPair` returns.
+Import a private key (`"pkcs8"` by default, or `"raw-seed"`) or a public key (`"spki"` by default, or `"raw-public"`) with the parameter set it was generated with. PKCS#8 private keys must be in the seed-only form that `generateKeyPair` returns. You can also import an `"AKP"` JWK with `importJwk`, or derive the public key from a private `CryptoKey` with `getPublicKey`.
 
 ```ts
 const recipientPrivateKey = await mlKem.importPrivateKey(privateKey, "ML-KEM-768");
 const recipientPublicKey = await mlKem.importPublicKey(publicKey, "ML-KEM-768");
+const derivedPublicKey = await mlKem.getPublicKey(recipientPrivateKey);
 ```
 
 ### Encapsulation
 
-Encapsulate a new shared key with the recipient's public key. Send the `ciphertext` to the recipient and keep the `sharedKey` secret.
+Encapsulate a new shared key with the recipient's public key. Send the `ciphertext` to the recipient and keep the `sharedKey` secret. Use `encapsulateKey` to obtain a non-extractable `HKDF` (or custom) `CryptoKey` directly without exposing raw shared-key bytes to JavaScript memory, or `encapsulate` for raw bytes.
 
 ```ts
-const { sharedKey, ciphertext } = await mlKem.encapsulate(recipientPublicKey);
+const { sharedKey: hkdfKey, ciphertext } = await mlKem.encapsulateKey(recipientPublicKey);
+// Or raw 32-byte shared key:
+const { sharedKey, ciphertext: rawCiphertext } = await mlKem.encapsulate(recipientPublicKey);
 ```
 
 ### Decapsulation
 
-Decapsulate the ciphertext with the recipient's private key to get the same shared key.
+Decapsulate the ciphertext with the recipient's private key to obtain the same shared key.
 
 ```ts
-const recipientSharedKey = await mlKem.decapsulate(recipientPrivateKey, ciphertext);
+const recipientHkdfKey = await mlKem.decapsulateKey(recipientPrivateKey, ciphertext);
+// Or raw 32-byte shared key:
+const recipientSharedKey = await mlKem.decapsulate(recipientPrivateKey, rawCiphertext);
 ```
 
 A modified ciphertext of the right length does not throw. It yields a different shared key, so decryption fails. ML-KEM does not authenticate the sender, so sign the message with ML-DSA when that matters.
 
 ### Encrypting Data
 
-Derive an AES-GCM key from the shared key with HKDF, binding the `ciphertext` and the recipient public key in the salt. Send the `ciphertext`, `iv`, and `encrypted` data together.
+Derive an AES-GCM key from the encapsulated HKDF key, binding the `ciphertext` and the recipient's SPKI `publicKey` in the salt, the parameter set in `info`, and the `ciphertext` as AES-GCM `additionalData`. Send `ciphertext`, `iv`, and `encrypted` together. Use a fresh encapsulation per message instead of reusing one derived AES-GCM key across multiple messages.
 
 ```ts
+const { sharedKey: hkdfKey, ciphertext } = await mlKem.encapsulateKey(recipientPublicKey);
 const salt = await new Blob([ciphertext, publicKey]).arrayBuffer();
-const hkdfKey = await crypto.subtle.importKey("raw", sharedKey, "HKDF", false, ["deriveKey"]);
 const aesKey = await crypto.subtle.deriveKey(
   {
     name: "HKDF",
     hash: "SHA-256",
     salt,
-    info: new TextEncoder().encode("my-app encryption v1"),
+    info: new TextEncoder().encode("my-app encryption v1 ML-KEM-768"),
   },
   hkdfKey,
   {
@@ -319,56 +332,66 @@ const encrypted = await crypto.subtle.encrypt(
   {
     name: "AES-GCM",
     iv,
+    additionalData: ciphertext,
   },
   aesKey,
   new TextEncoder().encode("Sensitive data"),
 );
 ```
 
-The recipient derives the same key from `recipientSharedKey` with the `"decrypt"` usage and calls `crypto.subtle.decrypt` with the same `iv`.
+The recipient decapsulates `ciphertext` with `mlKem.decapsulateKey`, passes the exact same SPKI `publicKey` bytes (which can be obtained via `mlKem.getPublicKey` and `mlKem.exportKey(..., "spki")`) to construct `salt`, derives the key with the `"decrypt"` usage, and calls `crypto.subtle.decrypt` with the same `iv` and `additionalData`.
 
 ### Exporting Keys
 
-Export a key in `pkcs8`, `spki`, or `jwk` format. The key must be imported with `extractable` set to `true`. `jwk` export depends on the runtime.
+Export an extractable key in `pkcs8`, `spki`, `raw-seed`, `raw-public`, or `jwk` format. `jwk` export depends on the runtime.
 
 ```ts
 const extractableKey = await mlKem.importPublicKey(publicKey, "ML-KEM-768", true);
 const exportedPublicKey = await mlKem.exportKey(extractableKey, "spki");
+const rawPublicKey = await mlKem.exportKey(extractableKey, "raw-public");
 ```
 
 ## ML-DSA
 
 ML-DSA utilities provide key pair generation, signing, and verification with ML-DSA (FIPS 204), a post-quantum signature algorithm. The API has the same shape as [ECDSA](#ecdsa). Signatures use pure ML-DSA, with an empty context unless you pass one.
 
-ML-DSA runs on Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, and Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, reject at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
+| Parameter set | Raw public key | Raw seed | Signature |
+|---------------|----------------|----------|-----------|
+| `ML-DSA-44` | 1312 bytes | 32 bytes | 2420 bytes |
+| `ML-DSA-65` | 1952 bytes | 32 bytes | 3309 bytes |
+| `ML-DSA-87` | 2592 bytes | 32 bytes | 4627 bytes |
+
+ML-DSA runs on Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, and Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, reject with a `NotSupportedError` at the call. Check support at runtime with `await mlDsa.isSupported()`. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
 
 ### Key Pair Generation
 
-Generate an ML-DSA key pair with a parameter set. Supported parameter sets are `"ML-DSA-44"`, `"ML-DSA-65"`, and `"ML-DSA-87"`. The parameter set is required.
+Generate an ML-DSA key pair with `"ML-DSA-44"`, `"ML-DSA-65"` (default), or `"ML-DSA-87"`. `generateKeyPair` returns exported `pkcs8` and `spki` buffers; use `generateCryptoKeyPair` for non-extractable in-memory `CryptoKey`s.
 
 ```ts
 import { mlDsa } from "@better-auth/utils/ml-dsa";
 
 const { privateKey, publicKey } = await mlDsa.generateKeyPair("ML-DSA-65");
+const keyPair = await mlDsa.generateCryptoKeyPair("ML-DSA-65");
 ```
-
-Signatures are 2420, 3309, and 4627 bytes for ML-DSA-44, ML-DSA-65, and ML-DSA-87, much larger than ECDSA signatures.
 
 ### Importing Keys
 
-Import an ML-DSA private key in `pkcs8` format or a public key in `spki` format. Pass `true` as the third argument to make the key exportable. Importing a key with a different parameter set than the one it was encoded for rejects with a `DataError`. Private keys must be in the seed-only PKCS#8 form that `generateKeyPair` returns.
+Import an ML-DSA private key (`"pkcs8"` by default, or `"raw-seed"`) or a public key (`"spki"` by default, or `"raw-public"`). Pass `true` as the third argument to make the key exportable. Importing a key with a different parameter set than the one it was encoded for rejects with a `DataError`. PKCS#8 private keys must be in the seed-only form that `generateKeyPair` returns. You can also import an `"AKP"` JWK with `importJwk`, or derive the public key from a private key with `getPublicKey`.
 
 ```ts
 const signingKey = await mlDsa.importPrivateKey(privateKey, "ML-DSA-65");
 const verifyingKey = await mlDsa.importPublicKey(publicKey, "ML-DSA-65", true);
+const jwkVerifyingKey = await mlDsa.importJwk(publicJwk);
 ```
 
 ### Signing
 
-Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or typed array. Signatures are randomized, so signing the same data twice gives different signatures. Pass `{ context }` with up to 255 bytes to bind a signature to one purpose. Leave it out for JOSE and COSE.
+Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or `ArrayBufferView`. Signatures are randomized, so signing the same data twice gives different signatures. Pass `{ context }` (a string, `ArrayBuffer`, or `ArrayBufferView` up to 255 bytes) to bind a signature to one purpose. Leave it out for JOSE and COSE.
 
 ```ts
-const signature = await mlDsa.sign(signingKey, "Message to sign");
+const signature = await mlDsa.sign(signingKey, "Message to sign", {
+  context: "my-app/token-v1",
+});
 ```
 
 ### Verifying
@@ -379,12 +402,13 @@ Verify a signature against the original data using the ML-DSA public key. Pass t
 const isValid = await mlDsa.verify(verifyingKey, {
   signature,
   data: "Message to sign",
+  context: "my-app/token-v1",
 });
 ```
 
 ### Exporting Keys
 
-Export an exportable key in `pkcs8`, `spki`, or `jwk` format.
+Export an exportable key in `pkcs8`, `spki`, `raw-seed`, `raw-public`, or `jwk` format.
 
 ```ts
 const exportedPublicKey = await mlDsa.exportKey(verifyingKey, "spki");

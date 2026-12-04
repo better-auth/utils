@@ -16,6 +16,16 @@ const mlKem512 = (await crypto.subtle
 const hybridKEM = (await crypto.subtle
 	.generateKey("MLKEM768-X25519", false, kemUsages)
 	.catch(() => null)) as CryptoKeyPair | null;
+const jwkSupported = supported
+	? await crypto.subtle
+			.generateKey("ML-KEM-768", true, kemUsages)
+			.then((kp) =>
+				crypto.subtle
+					.exportKey("jwk", (kp as CryptoKeyPair).publicKey)
+					.then(() => true),
+			)
+			.catch(() => false)
+	: false;
 
 // Known-answer vectors from the Web Platform Tests (WebCryptoAPI/modern-algos).
 // privateKey is the seed-only PKCS#8 encoding of the published 64-byte seed.
@@ -132,8 +142,26 @@ const ciphertextLength = {
 	"ML-KEM-768": 1088,
 	"ML-KEM-1024": 1568,
 };
+const rawPublicKeyLength = {
+	"ML-KEM-768": 1184,
+	"ML-KEM-1024": 1568,
+};
+
+function slicedView(bytes: Uint8Array) {
+	const padded = new Uint8Array(bytes.byteLength + 6);
+	padded.fill(0xaa);
+	padded.set(bytes, 3);
+	return padded.subarray(3, 3 + bytes.byteLength);
+}
 
 describe.runIf(supported)("mlKem", () => {
+	it("reports runtime support accurately", async () => {
+		expect(await mlKem.isSupported()).toBe(true);
+		expect(await mlKem.isSupported("ML-KEM-768")).toBe(true);
+		expect(await mlKem.isSupported("ML-KEM-1024")).toBe(true);
+		expect(await mlKem.isSupported("ML-KEM-512" as any)).toBe(false);
+	});
+
 	it.each(["ML-KEM-768", "ML-KEM-1024"] as const)(
 		"decapsulates a known ciphertext to the known shared key (%s)",
 		async (parameterSet) => {
@@ -167,10 +195,223 @@ describe.runIf(supported)("mlKem", () => {
 		},
 	);
 
+	it("generates non-extractable in-memory CryptoKeyPair by default", async () => {
+		const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair();
+		expect(privateKey.algorithm.name).toBe("ML-KEM-768");
+		expect(privateKey.extractable).toBe(false);
+		const { sharedKey, ciphertext } = await mlKem.encapsulate(publicKey);
+		const decapsulated = await mlKem.decapsulate(privateKey, ciphertext);
+		expect(hex.encode(decapsulated)).toBe(hex.encode(sharedKey));
+		await expect(mlKem.exportKey(privateKey, "pkcs8")).rejects.toMatchObject({
+			name: "InvalidAccessError",
+		});
+	});
+
+	it("encapsulates and decapsulates directly to a non-extractable HKDF CryptoKey", async () => {
+		const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair();
+		const spki = await mlKem.exportKey(publicKey, "spki");
+		const { sharedKey: senderHkdf, ciphertext } =
+			await mlKem.encapsulateKey(publicKey);
+		const recipientHkdf = await mlKem.decapsulateKey(privateKey, ciphertext);
+
+		expect(senderHkdf.algorithm.name).toBe("HKDF");
+		expect(senderHkdf.extractable).toBe(false);
+		expect(recipientHkdf.algorithm.name).toBe("HKDF");
+		expect(recipientHkdf.extractable).toBe(false);
+
+		const salt = new Uint8Array(ciphertext.byteLength + spki.byteLength);
+		salt.set(new Uint8Array(ciphertext), 0);
+		salt.set(new Uint8Array(spki), ciphertext.byteLength);
+		const info = new TextEncoder().encode("better-auth-test ML-KEM-768");
+
+		const encryptKey = await crypto.subtle.deriveKey(
+			{ name: "HKDF", hash: "SHA-256", salt, info },
+			senderHkdf,
+			{ name: "AES-GCM", length: 256 },
+			false,
+			["encrypt"],
+		);
+		const decryptKey = await crypto.subtle.deriveKey(
+			{ name: "HKDF", hash: "SHA-256", salt, info },
+			recipientHkdf,
+			{ name: "AES-GCM", length: 256 },
+			false,
+			["decrypt"],
+		);
+
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const encrypted = await crypto.subtle.encrypt(
+			{ name: "AES-GCM", iv, additionalData: ciphertext },
+			encryptKey,
+			new TextEncoder().encode("post-quantum payload"),
+		);
+		const decrypted = await crypto.subtle.decrypt(
+			{ name: "AES-GCM", iv, additionalData: ciphertext },
+			decryptKey,
+			encrypted,
+		);
+		expect(new TextDecoder().decode(decrypted)).toBe("post-quantum payload");
+	});
+
+	it("encapsulates and decapsulates directly to a custom AES-GCM key", async () => {
+		const { privateKey, publicKey } =
+			await mlKem.generateCryptoKeyPair("ML-KEM-1024");
+		const { sharedKey: encKey, ciphertext } = await mlKem.encapsulateKey(
+			publicKey,
+			{
+				sharedKeyAlgorithm: { name: "AES-GCM", length: 256 },
+				keyUsages: ["encrypt"],
+			},
+		);
+		const decKey = await mlKem.decapsulateKey(privateKey, ciphertext, {
+			sharedKeyAlgorithm: { name: "AES-GCM", length: 256 },
+			keyUsages: ["decrypt"],
+		});
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const encrypted = await crypto.subtle.encrypt(
+			{ name: "AES-GCM", iv },
+			encKey,
+			new TextEncoder().encode("direct key"),
+		);
+		const decrypted = await crypto.subtle.decrypt(
+			{ name: "AES-GCM", iv },
+			decKey,
+			encrypted,
+		);
+		expect(new TextDecoder().decode(decrypted)).toBe("direct key");
+	});
+
 	it("defaults to ML-KEM-768", async () => {
 		const { publicKey } = await mlKem.generateKeyPair();
 		const key = await mlKem.importPublicKey(publicKey, "ML-KEM-768");
 		expect(key.algorithm.name).toBe("ML-KEM-768");
+	});
+
+	it.each(["ML-KEM-768", "ML-KEM-1024"] as const)(
+		"exports and imports pkcs8, spki, raw-seed, and raw-public keys (%s)",
+		async (parameterSet) => {
+			const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair(
+				parameterSet,
+				true,
+			);
+			const [pkcs8, spki, rawSeed, rawPublic] = await Promise.all([
+				mlKem.exportKey(privateKey, "pkcs8"),
+				mlKem.exportKey(publicKey, "spki"),
+				mlKem.exportKey(privateKey, "raw-seed"),
+				mlKem.exportKey(publicKey, "raw-public"),
+			]);
+			expect(rawSeed.byteLength).toBe(64);
+			expect(rawPublic.byteLength).toBe(rawPublicKeyLength[parameterSet]);
+
+			const fromSeed = await mlKem.importPrivateKey(
+				rawSeed,
+				parameterSet,
+				true,
+				"raw-seed",
+			);
+			const fromRawPub = await mlKem.importPublicKey(
+				rawPublic,
+				parameterSet,
+				true,
+				"raw-public",
+			);
+			expect(hex.encode(await mlKem.exportKey(fromSeed, "pkcs8"))).toBe(
+				hex.encode(pkcs8),
+			);
+			expect(hex.encode(await mlKem.exportKey(fromRawPub, "spki"))).toBe(
+				hex.encode(spki),
+			);
+
+			const { sharedKey, ciphertext } = await mlKem.encapsulate(fromRawPub);
+			const decapsulated = await mlKem.decapsulate(fromSeed, ciphertext);
+			expect(hex.encode(decapsulated)).toBe(hex.encode(sharedKey));
+		},
+	);
+
+	it("derives the public key from a non-extractable private key via getPublicKey", async () => {
+		const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair(
+			"ML-KEM-768",
+			false,
+		);
+		const derivedPublicKey = await mlKem.getPublicKey(privateKey);
+		expect(derivedPublicKey.type).toBe("public");
+		expect(hex.encode(await mlKem.exportKey(derivedPublicKey, "spki"))).toBe(
+			hex.encode(await mlKem.exportKey(publicKey, "spki")),
+		);
+		const { sharedKey, ciphertext } = await mlKem.encapsulate(derivedPublicKey);
+		expect(hex.encode(await mlKem.decapsulate(privateKey, ciphertext))).toBe(
+			hex.encode(sharedKey),
+		);
+	});
+
+	it.runIf(jwkSupported)(
+		"exports and imports public and private AKP JWKs (including subset key_ops)",
+		async () => {
+			const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair(
+				"ML-KEM-768",
+				true,
+			);
+			const publicJwk = await mlKem.exportKey(publicKey, "jwk");
+			const privateJwk = await mlKem.exportKey(privateKey, "jwk");
+			expect(publicJwk).toMatchObject({ kty: "AKP", alg: "ML-KEM-768" });
+			expect(typeof publicJwk.pub).toBe("string");
+			expect(typeof privateJwk.priv).toBe("string");
+
+			const importedPub = await mlKem.importJwk(publicJwk);
+			const importedPriv = await mlKem.importJwk(privateJwk, "ML-KEM-768");
+			const { sharedKey, ciphertext } = await mlKem.encapsulate(importedPub);
+			expect(
+				hex.encode(await mlKem.decapsulate(importedPriv, ciphertext)),
+			).toBe(hex.encode(sharedKey));
+
+			// JWK restricted to encapsulateBits only still imports cleanly.
+			const bitsOnlyPub = await mlKem.importJwk({
+				...publicJwk,
+				key_ops: ["encapsulateBits"],
+			});
+			const bitsRes = await mlKem.encapsulate(bitsOnlyPub);
+			expect(
+				hex.encode(await mlKem.decapsulate(importedPriv, bitsRes.ciphertext)),
+			).toBe(hex.encode(bitsRes.sharedKey));
+		},
+	);
+
+	it("rejects invalid or disallowed JWKs", async () => {
+		await expect(
+			mlKem.importJwk({ kty: "OKP", alg: "ML-KEM-768", pub: "AAAA" }),
+		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlKem.importJwk({ kty: "AKP", pub: "AAAA" }),
+		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlKem.importJwk({ kty: "AKP", alg: "ML-KEM-512", pub: "AAAA" }),
+		).rejects.toThrow("Expected ML-KEM-768 or ML-KEM-1024, got ML-KEM-512");
+		await expect(
+			mlKem.importJwk(
+				{ kty: "AKP", alg: "ML-KEM-768", pub: "AAAA" },
+				"ML-KEM-1024",
+			),
+		).rejects.toMatchObject({ name: "DataError" });
+	});
+
+	it("accepts sub-sliced Uint8Array views and DataView inputs", async () => {
+		const vector = vectors["ML-KEM-768"];
+		const privateKey = await mlKem.importPrivateKey(
+			slicedView(vector.privateKey),
+			"ML-KEM-768",
+		);
+		const sharedKeyFromSlice = await mlKem.decapsulate(
+			privateKey,
+			slicedView(vector.ciphertext),
+		);
+		expect(hex.encode(sharedKeyFromSlice)).toBe(vector.sharedKey);
+
+		const ctSlice = slicedView(vector.ciphertext);
+		const sharedKeyFromDataView = await mlKem.decapsulate(
+			privateKey,
+			new DataView(ctSlice.buffer, ctSlice.byteOffset, ctSlice.byteLength),
+		);
+		expect(hex.encode(sharedKeyFromDataView)).toBe(vector.sharedKey);
 	});
 
 	it("returns a different shared key for a modified ciphertext", async () => {
@@ -195,32 +436,92 @@ describe.runIf(supported)("mlKem", () => {
 		).rejects.toMatchObject({ name: "OperationError" });
 	});
 
-	it("rejects a key of another parameter set", async () => {
+	it("rejects wrong key types for encapsulate, decapsulate, and getPublicKey", async () => {
+		const { privateKey, publicKey } = await mlKem.generateCryptoKeyPair();
+		const { ciphertext } = await mlKem.encapsulate(publicKey);
+		await expect(mlKem.encapsulate(privateKey)).rejects.toMatchObject({
+			name: "InvalidAccessError",
+		});
+		await expect(
+			mlKem.decapsulate(publicKey, ciphertext),
+		).rejects.toMatchObject({ name: "InvalidAccessError" });
+		await expect(mlKem.getPublicKey(publicKey)).rejects.toMatchObject({
+			name: "InvalidAccessError",
+		});
+	});
+
+	it("rejects keys encoded for another parameter set", async () => {
+		const { publicKey } = await mlKem.generateKeyPair("ML-KEM-768");
 		await expect(
 			mlKem.importPrivateKey(vectors["ML-KEM-768"].privateKey, "ML-KEM-1024"),
 		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlKem.importPublicKey(publicKey, "ML-KEM-1024"),
+		).rejects.toMatchObject({ name: "DataError" });
 	});
 
-	it("rejects a key of another algorithm", async () => {
+	it("rejects unsupported parameter sets at runtime", async () => {
+		await expect(mlKem.generateKeyPair("ML-KEM-512" as any)).rejects.toThrow(
+			"Expected ML-KEM-768 or ML-KEM-1024, got ML-KEM-512",
+		);
+		await expect(
+			mlKem.generateCryptoKeyPair("MLKEM768-X25519" as any),
+		).rejects.toThrow(
+			"Expected ML-KEM-768 or ML-KEM-1024, got MLKEM768-X25519",
+		);
+		await expect(
+			mlKem.importPrivateKey(
+				vectors["ML-KEM-768"].privateKey,
+				"ML-KEM-512" as any,
+			),
+		).rejects.toThrow("Expected ML-KEM-768 or ML-KEM-1024, got ML-KEM-512");
+		await expect(
+			mlKem.importPublicKey(new Uint8Array(1206), "ML-KEM-512" as any),
+		).rejects.toThrow("Expected ML-KEM-768 or ML-KEM-1024, got ML-KEM-512");
+	});
+
+	it("rejects a key of another algorithm across all key operations", async () => {
 		const ecdh = await crypto.subtle.generateKey(
 			{ name: "ECDH", namedCurve: "P-256" },
-			false,
+			true,
 			["deriveBits"],
 		);
-		await expect(mlKem.encapsulate(ecdh.publicKey)).rejects.toThrow(
-			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ECDH",
-		);
+		const msg = "Expected an ML-KEM-768 or ML-KEM-1024 key, got ECDH";
+		await expect(mlKem.encapsulate(ecdh.publicKey)).rejects.toThrow(msg);
+		await expect(mlKem.encapsulateKey(ecdh.publicKey)).rejects.toThrow(msg);
+		await expect(
+			mlKem.decapsulate(ecdh.privateKey, vectors["ML-KEM-768"].ciphertext),
+		).rejects.toThrow(msg);
+		await expect(
+			mlKem.decapsulateKey(ecdh.privateKey, vectors["ML-KEM-768"].ciphertext),
+		).rejects.toThrow(msg);
+		await expect(mlKem.exportKey(ecdh.publicKey, "spki")).rejects.toThrow(msg);
+		await expect(mlKem.getPublicKey(ecdh.privateKey)).rejects.toThrow(msg);
 	});
 
 	it.runIf(mlKem512)("rejects an ML-KEM-512 key", async () => {
-		await expect(mlKem.encapsulate(mlKem512!.publicKey)).rejects.toThrow(
-			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ML-KEM-512",
+		const msg = "Expected an ML-KEM-768 or ML-KEM-1024 key, got ML-KEM-512";
+		await expect(mlKem.encapsulate(mlKem512!.publicKey)).rejects.toThrow(msg);
+		await expect(
+			mlKem.decapsulate(mlKem512!.privateKey, vectors["ML-KEM-768"].ciphertext),
+		).rejects.toThrow(msg);
+		await expect(mlKem.exportKey(mlKem512!.publicKey, "spki")).rejects.toThrow(
+			msg,
 		);
 	});
 
 	it.runIf(hybridKEM)("rejects a hybrid KEM key", async () => {
-		await expect(mlKem.encapsulate(hybridKEM!.publicKey)).rejects.toThrow(
-			"Expected an ML-KEM-768 or ML-KEM-1024 key, got MLKEM768-X25519",
+		const msg =
+			"Expected an ML-KEM-768 or ML-KEM-1024 key, got MLKEM768-X25519";
+		await expect(mlKem.encapsulate(hybridKEM!.publicKey)).rejects.toThrow(msg);
+		await expect(
+			mlKem.decapsulate(
+				hybridKEM!.privateKey,
+				vectors["ML-KEM-768"].ciphertext,
+			),
+		).rejects.toThrow(msg);
+		await expect(mlKem.exportKey(hybridKEM!.publicKey, "spki")).rejects.toThrow(
+			msg,
 		);
 	});
 });
@@ -230,13 +531,28 @@ describe("mlKem without runtime support", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("fails at the call with a factual error", async () => {
+	it("fails at the call with a NotSupportedError DOMException", async () => {
 		vi.stubGlobal("crypto", { subtle: {} });
 		const message =
-			"ML-KEM is not supported: crypto.subtle.encapsulateBits is not available in this runtime";
-		await expect(mlKem.generateKeyPair()).rejects.toThrow(message);
+			"ML-KEM is not supported: crypto.subtle.encapsulateBits and decapsulateBits are not available in this runtime";
+		expect(await mlKem.isSupported()).toBe(false);
+		await expect(mlKem.generateKeyPair()).rejects.toMatchObject({
+			name: "NotSupportedError",
+			message,
+		});
 		await expect(
 			mlKem.importPublicKey(new Uint8Array(1206), "ML-KEM-768"),
-		).rejects.toThrow(message);
+		).rejects.toMatchObject({
+			name: "NotSupportedError",
+			message,
+		});
+	});
+
+	it("fails when decapsulateBits is missing", async () => {
+		vi.stubGlobal("crypto", { subtle: { encapsulateBits: () => {} } });
+		expect(await mlKem.isSupported()).toBe(false);
+		await expect(mlKem.generateKeyPair()).rejects.toMatchObject({
+			name: "NotSupportedError",
+		});
 	});
 });
