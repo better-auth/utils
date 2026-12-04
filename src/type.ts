@@ -37,3 +37,4 @@ export type EncodingFormat =
 export type ECDSACurve = "P-256" | "P-384" | "P-521";
 export type ExportKeyFormat = "jwk" | "spki" | "pkcs8" | "raw";
 export type MLKEMParameterSet = "ML-KEM-768" | "ML-KEM-1024";
+export type MLDSAParameterSet = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";

@@ -14,6 +14,7 @@ export default defineConfig({
 		random: "src/random.ts",
 		rsa: "src/rsa.ts",
 		"ml-kem": "src/ml-kem.ts",
+		"ml-dsa": "src/ml-dsa.ts",
 		password: "src/password.ts",
 		"password.node": "src/password.node.ts",
 	},
