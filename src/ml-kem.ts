@@ -64,8 +64,10 @@ export const mlKem = {
 			true,
 			["encapsulateBits", "decapsulateBits"],
 		);
-		const privateKey = await subtle.exportKey("pkcs8", keyPair.privateKey);
-		const publicKey = await subtle.exportKey("spki", keyPair.publicKey);
+		const [privateKey, publicKey] = await Promise.all([
+			subtle.exportKey("pkcs8", keyPair.privateKey),
+			subtle.exportKey("spki", keyPair.publicKey),
+		]);
 		return { privateKey, publicKey };
 	},
 	importPrivateKey: async (
