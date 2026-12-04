@@ -206,16 +206,292 @@ describe.runIf(supported)("mlDsa", () => {
 		expect(hex.encode(await mlDsa.exportKey(publicKey, "spki"))).toBe(
 			hex.encode(vector.publicKey),
 		);
-		expect(await mlDsa.exportKey(publicKey, "jwk")).toMatchObject({
+		const publicJwk = await mlDsa.exportKey(publicKey, "jwk");
+		expect(publicJwk).toMatchObject({
 			kty: "AKP",
 			alg: "ML-DSA-65",
 		});
+		expect(typeof publicJwk.pub).toBe("string");
 	});
 
-	it("rejects a key encoded for another parameter set", async () => {
+	it("reports runtime support accurately", async () => {
+		expect(await mlDsa.isSupported()).toBe(true);
+		for (const parameterSet of parameterSets) {
+			expect(await mlDsa.isSupported(parameterSet)).toBe(true);
+		}
+		expect(await mlDsa.isSupported("Ed25519" as any)).toBe(false);
+	});
+
+	it("defaults generateKeyPair and generateCryptoKeyPair to ML-DSA-65", async () => {
+		const { publicKey } = await mlDsa.generateKeyPair();
+		const imported = await mlDsa.importPublicKey(publicKey, "ML-DSA-65");
+		expect(imported.algorithm.name).toBe("ML-DSA-65");
+
+		const keyPair = await mlDsa.generateCryptoKeyPair();
+		expect(keyPair.privateKey.algorithm.name).toBe("ML-DSA-65");
+		expect(keyPair.privateKey.extractable).toBe(false);
+		const sig = await mlDsa.sign(keyPair.privateKey, "in-memory");
+		expect(
+			await mlDsa.verify(keyPair.publicKey, {
+				signature: sig,
+				data: "in-memory",
+			}),
+		).toBe(true);
+		await expect(
+			mlDsa.exportKey(keyPair.privateKey, "pkcs8"),
+		).rejects.toMatchObject({ name: "InvalidAccessError" });
+	});
+
+	it("produces distinct randomized signatures for the same message", async () => {
+		const { privateKey, publicKey } =
+			await mlDsa.generateCryptoKeyPair("ML-DSA-44");
+		const sig1 = await mlDsa.sign(privateKey, message);
+		const sig2 = await mlDsa.sign(privateKey, message);
+		expect(hex.encode(sig1)).not.toBe(hex.encode(sig2));
+		expect(
+			await mlDsa.verify(publicKey, { signature: sig1, data: message }),
+		).toBe(true);
+		expect(
+			await mlDsa.verify(publicKey, { signature: sig2, data: message }),
+		).toBe(true);
+	});
+
+	it("supports string contexts and enforces the 255-byte FIPS 204 limit", async () => {
+		const { privateKey, publicKey } =
+			await mlDsa.generateCryptoKeyPair("ML-DSA-44");
+		const signature = await mlDsa.sign(privateKey, message, {
+			context: "better-auth/session",
+		});
+		expect(
+			await mlDsa.verify(publicKey, {
+				signature,
+				data: message,
+				context: "better-auth/session",
+			}),
+		).toBe(true);
+		expect(
+			await mlDsa.verify(publicKey, {
+				signature,
+				data: message,
+				context: "better-auth/other",
+			}),
+		).toBe(false);
+
+		const emptyCtxSig = await mlDsa.sign(privateKey, message, { context: "" });
+		expect(
+			await mlDsa.verify(publicKey, { signature: emptyCtxSig, data: message }),
+		).toBe(true);
+
+		const maxCtx = new Uint8Array(255).fill(0x41);
+		const maxSig = await mlDsa.sign(privateKey, message, { context: maxCtx });
+		expect(
+			await mlDsa.verify(publicKey, {
+				signature: maxSig,
+				data: message,
+				context: maxCtx,
+			}),
+		).toBe(true);
+
+		const tooLongCtx = new Uint8Array(256).fill(0x41);
+		await expect(
+			mlDsa.sign(privateKey, message, { context: tooLongCtx }),
+		).rejects.toMatchObject({ name: "OperationError" });
+		await expect(
+			mlDsa.verify(publicKey, {
+				signature: maxSig,
+				data: message,
+				context: tooLongCtx,
+			}),
+		).rejects.toMatchObject({ name: "OperationError" });
+	});
+
+	it("omits the context property from Web Crypto params when not provided", async () => {
+		const { privateKey, publicKey } =
+			await mlDsa.generateCryptoKeyPair("ML-DSA-44");
+		const signSpy = vi.spyOn(crypto.subtle, "sign");
+		const verifySpy = vi.spyOn(crypto.subtle, "verify");
+		try {
+			const signature = await mlDsa.sign(privateKey, message);
+			await mlDsa.verify(publicKey, { signature, data: message });
+			expect("context" in (signSpy.mock.calls[0]![0] as object)).toBe(false);
+			expect("context" in (verifySpy.mock.calls[0]![0] as object)).toBe(false);
+		} finally {
+			signSpy.mockRestore();
+			verifySpy.mockRestore();
+		}
+	});
+
+	it.each([
+		["ML-DSA-44", 1312],
+		["ML-DSA-65", 1952],
+		["ML-DSA-87", 2592],
+	] as const)(
+		"exports and imports raw-seed and raw-public keys (%s)",
+		async (parameterSet, rawPublicLength) => {
+			const { privateKey, publicKey } = await mlDsa.generateCryptoKeyPair(
+				parameterSet,
+				true,
+			);
+			const [rawSeed, rawPublic] = await Promise.all([
+				mlDsa.exportKey(privateKey, "raw-seed"),
+				mlDsa.exportKey(publicKey, "raw-public"),
+			]);
+			expect(rawSeed.byteLength).toBe(32);
+			expect(rawPublic.byteLength).toBe(rawPublicLength);
+
+			const fromSeed = await mlDsa.importPrivateKey(
+				rawSeed,
+				parameterSet,
+				false,
+				"raw-seed",
+			);
+			const fromRawPub = await mlDsa.importPublicKey(
+				rawPublic,
+				parameterSet,
+				false,
+				"raw-public",
+			);
+			const signature = await mlDsa.sign(fromSeed, message);
+			expect(await mlDsa.verify(fromRawPub, { signature, data: message })).toBe(
+				true,
+			);
+		},
+	);
+
+	it("exports and imports public and private AKP JWKs", async () => {
+		const { privateKey, publicKey } = await mlDsa.generateCryptoKeyPair(
+			"ML-DSA-65",
+			true,
+		);
+		const publicJwk = await mlDsa.exportKey(publicKey, "jwk");
+		const privateJwk = await mlDsa.exportKey(privateKey, "jwk");
+		expect(publicJwk).toMatchObject({ kty: "AKP", alg: "ML-DSA-65" });
+		expect(typeof publicJwk.pub).toBe("string");
+		expect(typeof privateJwk.priv).toBe("string");
+
+		const importedPub = await mlDsa.importJwk(publicJwk);
+		const importedPriv = await mlDsa.importJwk(privateJwk, "ML-DSA-65");
+		const signature = await mlDsa.sign(importedPriv, message);
+		expect(await mlDsa.verify(importedPub, { signature, data: message })).toBe(
+			true,
+		);
+	});
+
+	it("rejects invalid or disallowed JWKs", async () => {
+		await expect(
+			mlDsa.importJwk({ kty: "OKP", alg: "ML-DSA-65", pub: "AAAA" }),
+		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlDsa.importJwk({ kty: "AKP", pub: "AAAA" }),
+		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlDsa.importJwk({ kty: "AKP", alg: "Ed25519", pub: "AAAA" }),
+		).rejects.toThrow(
+			"Expected ML-DSA-44, ML-DSA-65, or ML-DSA-87, got Ed25519",
+		);
+		await expect(
+			mlDsa.importJwk(
+				{ kty: "AKP", alg: "ML-DSA-44", pub: "AAAA" },
+				"ML-DSA-65",
+			),
+		).rejects.toMatchObject({ name: "DataError" });
+	});
+
+	it("derives a verifying public key from a non-extractable private key via getPublicKey", async () => {
+		const { privateKey } = await mlDsa.generateCryptoKeyPair(
+			"ML-DSA-65",
+			false,
+		);
+		const derivedPublicKey = await mlDsa.getPublicKey(privateKey);
+		expect(derivedPublicKey.type).toBe("public");
+		const signature = await mlDsa.sign(privateKey, message);
+		expect(
+			await mlDsa.verify(derivedPublicKey, { signature, data: message }),
+		).toBe(true);
+	});
+
+	it("accepts sub-sliced Uint8Array views and DataView inputs", async () => {
+		const slice = (bytes: Uint8Array) => {
+			const padded = new Uint8Array(bytes.byteLength + 6);
+			padded.fill(0x55);
+			padded.set(bytes, 3);
+			return padded.subarray(3, 3 + bytes.byteLength);
+		};
+		const vector = vectors["ML-DSA-44"];
+		const privateKey = await mlDsa.importPrivateKey(
+			slice(vector.privateKey),
+			"ML-DSA-44",
+		);
+		const publicKey = await mlDsa.importPublicKey(
+			slice(vector.publicKey),
+			"ML-DSA-44",
+		);
+		const ctxSlice = slice(new TextEncoder().encode("ctx"));
+		const dataSlice = slice(new TextEncoder().encode(message));
+		const sig = await mlDsa.sign(privateKey, dataSlice, { context: ctxSlice });
+		const sigSlice = slice(new Uint8Array(sig));
+		expect(
+			await mlDsa.verify(publicKey, {
+				signature: new DataView(
+					sigSlice.buffer,
+					sigSlice.byteOffset,
+					sigSlice.byteLength,
+				),
+				data: new DataView(
+					dataSlice.buffer,
+					dataSlice.byteOffset,
+					dataSlice.byteLength,
+				),
+				context: new DataView(
+					ctxSlice.buffer,
+					ctxSlice.byteOffset,
+					ctxSlice.byteLength,
+				),
+			}),
+		).toBe(true);
+	});
+
+	it("rejects wrong key types for sign, verify, and getPublicKey", async () => {
+		const { privateKey, publicKey } =
+			await mlDsa.generateCryptoKeyPair("ML-DSA-44");
+		const signature = await mlDsa.sign(privateKey, message);
+		await expect(mlDsa.sign(publicKey, message)).rejects.toMatchObject({
+			name: "InvalidAccessError",
+		});
+		await expect(
+			mlDsa.verify(privateKey, { signature, data: message }),
+		).rejects.toMatchObject({ name: "InvalidAccessError" });
+		await expect(mlDsa.getPublicKey(publicKey)).rejects.toMatchObject({
+			name: "InvalidAccessError",
+		});
+	});
+
+	it("rejects keys encoded for another parameter set", async () => {
 		await expect(
 			mlDsa.importPublicKey(vectors["ML-DSA-44"].publicKey, "ML-DSA-65"),
 		).rejects.toMatchObject({ name: "DataError" });
+		await expect(
+			mlDsa.importPrivateKey(vectors["ML-DSA-44"].privateKey, "ML-DSA-65"),
+		).rejects.toMatchObject({ name: "DataError" });
+	});
+
+	it("rejects unsupported parameter sets at runtime", async () => {
+		await expect(mlDsa.generateKeyPair("Ed25519" as any)).rejects.toThrow(
+			"Expected ML-DSA-44, ML-DSA-65, or ML-DSA-87, got Ed25519",
+		);
+		await expect(mlDsa.generateCryptoKeyPair("Ed25519" as any)).rejects.toThrow(
+			"Expected ML-DSA-44, ML-DSA-65, or ML-DSA-87, got Ed25519",
+		);
+		await expect(
+			mlDsa.importPrivateKey(vectors["ML-DSA-44"].privateKey, "Ed25519" as any),
+		).rejects.toThrow(
+			"Expected ML-DSA-44, ML-DSA-65, or ML-DSA-87, got Ed25519",
+		);
+		await expect(
+			mlDsa.importPublicKey(vectors["ML-DSA-44"].publicKey, "Ed25519" as any),
+		).rejects.toThrow(
+			"Expected ML-DSA-44, ML-DSA-65, or ML-DSA-87, got Ed25519",
+		);
 	});
 });
 
@@ -226,7 +502,7 @@ describe("mlDsa with a key of another algorithm", () => {
 				name: "HMAC",
 				hash: "SHA-256",
 			},
-			false,
+			true,
 			["sign", "verify"],
 		);
 		await expect(mlDsa.sign(key, message)).rejects.toThrow(
@@ -238,10 +514,16 @@ describe("mlDsa with a key of another algorithm", () => {
 				data: message,
 			}),
 		).rejects.toThrow("Expected an ML-DSA key, got HMAC");
+		await expect(mlDsa.exportKey(key, "jwk")).rejects.toThrow(
+			"Expected an ML-DSA key, got HMAC",
+		);
+		await expect(mlDsa.getPublicKey(key)).rejects.toThrow(
+			"Expected an ML-DSA key, got HMAC",
+		);
 	});
 
 	it("rejects an Ed25519 key", async () => {
-		const keyPair = await crypto.subtle.generateKey("Ed25519", false, [
+		const keyPair = await crypto.subtle.generateKey("Ed25519", true, [
 			"sign",
 			"verify",
 		]);
@@ -254,6 +536,12 @@ describe("mlDsa with a key of another algorithm", () => {
 				data: message,
 			}),
 		).rejects.toThrow("Expected an ML-DSA key, got Ed25519");
+		await expect(mlDsa.exportKey(keyPair.publicKey, "spki")).rejects.toThrow(
+			"Expected an ML-DSA key, got Ed25519",
+		);
+		await expect(mlDsa.getPublicKey(keyPair.privateKey)).rejects.toThrow(
+			"Expected an ML-DSA key, got Ed25519",
+		);
 	});
 });
 
