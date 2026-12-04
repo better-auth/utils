@@ -57,6 +57,21 @@ describe("rsa", () => {
 				await expect(modulusBits(publicKey)).resolves.toBe(modulusLength);
 			},
 		);
+
+		/** @see https://www.rfc-editor.org/rfc/rfc7518#section-4.3 */
+		it.for([1024, 2048.5])(
+			"rejects a %s-bit modulus",
+			async (modulusLength) => {
+				await expect(
+					// @ts-expect-error RSAModulusLength only allows 2048, 3072 and 4096.
+					rsa.generateKeyPair(modulusLength),
+				).rejects.toThrow(
+					new TypeError(
+						`RSA modulusLength must be an integer of at least 2048 bits, got ${modulusLength}`,
+					),
+				);
+			},
+		);
 	});
 
 	describe("generateSigningKeyPair", () => {
@@ -79,6 +94,21 @@ describe("rsa", () => {
 			expect(publicKey.algorithm).toMatchObject({ modulusLength: 3072 });
 			await expect(modulusBits(publicKey)).resolves.toBe(3072);
 		});
+
+		/** @see https://www.rfc-editor.org/rfc/rfc7518#section-3.5 */
+		it.for([1024, 2048.5])(
+			"rejects a %s-bit modulus",
+			async (modulusLength) => {
+				await expect(
+					// @ts-expect-error RSAModulusLength only allows 2048, 3072 and 4096.
+					rsa.generateSigningKeyPair(modulusLength),
+				).rejects.toThrow(
+					new TypeError(
+						`RSA modulusLength must be an integer of at least 2048 bits, got ${modulusLength}`,
+					),
+				);
+			},
+		);
 	});
 
 	describe("exportKey", () => {
@@ -180,6 +210,38 @@ describe("rsa", () => {
 				true,
 			);
 		});
+
+		/**
+		 * @see https://www.rfc-editor.org/rfc/rfc7518#section-3.5
+		 * @see https://www.rfc-editor.org/rfc/rfc7518#section-4.3
+		 */
+		it.for([
+			["encrypt", "RSA-OAEP", "publicKey"],
+			["decrypt", "RSA-OAEP", "privateKey"],
+			["sign", "RSA-PSS", "privateKey"],
+			["verify", "RSA-PSS", "publicKey"],
+		] as const)(
+			"rejects a 1024-bit jwk for %s",
+			async ([usage, name, type]) => {
+				const keyPair = await crypto.subtle.generateKey(
+					{
+						name,
+						modulusLength: 1024,
+						publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
+						hash: "SHA-256",
+					},
+					true,
+					name === "RSA-OAEP" ? ["encrypt", "decrypt"] : ["sign", "verify"],
+				);
+				const jwk = await rsa.exportKey(keyPair[type], "jwk");
+
+				await expect(rsa.importKey(jwk, usage)).rejects.toThrow(
+					new TypeError(
+						"RSA modulusLength must be an integer of at least 2048 bits, got 1024",
+					),
+				);
+			},
+		);
 
 		it.for([
 			["public", "verify"],
