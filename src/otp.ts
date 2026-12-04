@@ -148,6 +148,9 @@ export const createOTP = (
 	const digits = opts?.digits ?? defaultDigits;
 	const period = opts?.period ?? defaultPeriod;
 	const hash = opts?.hash ?? defaultHash;
+	if (!Object.hasOwn(otpauthAlgorithms, hash)) {
+		throw new TypeError(`Unsupported OTP hash: ${hash}`);
+	}
 	const { importKey } = createHMAC(hash);
 	return {
 		hotp: async (counter: number) => {

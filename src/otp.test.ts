@@ -356,9 +356,23 @@ describe("OTP hash option", () => {
 	);
 
 	it("allows only the hashes RFC 6238 names", () => {
-		createOTP(seeds["SHA-1"], {
-			// @ts-expect-error SHA-384 is not an RFC 6238 hash
-			hash: "SHA-384",
-		});
+		expect(() =>
+			createOTP(seeds["SHA-1"], {
+				// @ts-expect-error SHA-384 is not an RFC 6238 hash
+				hash: "SHA-384",
+			}),
+		).toThrow(TypeError);
 	});
+
+	it.each(["sha-256", "SHA256", "toString", "__proto__"])(
+		"rejects the unknown hash %s before any code or URL is made",
+		(hash) => {
+			expect(() =>
+				createOTP(seeds["SHA-1"], {
+					// @ts-expect-error JS callers can pass any string
+					hash,
+				}),
+			).toThrow(`Unsupported OTP hash: ${hash}`);
+		},
+	);
 });
