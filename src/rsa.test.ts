@@ -42,7 +42,7 @@ describe("rsa", () => {
 			await expect(modulusBits(publicKey)).resolves.toBe(2048);
 		});
 
-		it.for([4096] as const)(
+		it.for([3072, 4096] as const)(
 			"generates a %i-bit modulus",
 			async (modulusLength) => {
 				const { publicKey } = await rsa.generateKeyPair(
@@ -71,6 +71,13 @@ describe("rsa", () => {
 			expect(publicKey.usages).toEqual(["verify"]);
 			expect(privateKey.usages).toEqual(["sign"]);
 			await expect(modulusBits(publicKey)).resolves.toBe(2048);
+		});
+
+		it("generates a 3072-bit modulus", async () => {
+			const { publicKey } = await rsa.generateSigningKeyPair(3072);
+
+			expect(publicKey.algorithm).toMatchObject({ modulusLength: 3072 });
+			await expect(modulusBits(publicKey)).resolves.toBe(3072);
 		});
 	});
 
