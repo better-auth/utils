@@ -29,7 +29,6 @@ const keyPairGenerator =
 		);
 	};
 
-// RFC 7518 PS256, PS384 and PS512 use a salt as long as the hash output.
 const saltLengthByHash: Record<RSAHash, number> = {
 	"SHA-256": 32,
 	"SHA-384": 48,

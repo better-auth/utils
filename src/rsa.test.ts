@@ -259,6 +259,7 @@ describe("rsa", () => {
 			).resolves.toBe(false);
 		});
 
+		/** @see https://www.rfc-editor.org/rfc/rfc7518#section-3.5 */
 		it.for([
 			["SHA-256", 32, 0],
 			["SHA-384", 48, 32],
@@ -327,6 +328,7 @@ describe("rsa", () => {
 			).resolves.toBe(true);
 		});
 
+		/** @see https://www.rfc-editor.org/rfc/rfc7520#section-4.2 */
 		it("verifies the RFC 7520 PS384 example with the default salt", async () => {
 			const publicKey = await rsa.importKey(
 				rfc7520.publicKey,
