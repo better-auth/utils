@@ -116,6 +116,16 @@ describe("password (node:crypto)", () => {
 			await verifyPassword(`${salt}:${key.toUpperCase()}`, "password"),
 		).toBe(false);
 	});
+
+	it.each([":extra", ":"])(
+		"throws when the stored hash has fields after the key (%s)",
+		async (suffix) => {
+			const hash = await hashPassword("password");
+			await expect(
+				verifyPassword(`${hash}${suffix}`, "password"),
+			).rejects.toThrow("Invalid password hash");
+		},
+	);
 });
 
 describe("cross-compatibility: noble and node:crypto produce identical keys", () => {
