@@ -170,7 +170,7 @@ const originalText = new TextDecoder().decode(decryptedData);
 
 ### Signing
 
-Sign a message using the private key from `generateSigningKeyPair`. Input can be a string, `ArrayBuffer`, or `TypedArray`. The salt length defaults to 32 bytes. Pass 48 or 64 as `saltLength` to interoperate with PS384 or PS512.
+Sign a message using the private key from `generateSigningKeyPair`. Input can be a string, `ArrayBuffer`, or `TypedArray`. The salt length defaults to 32 bytes. To interoperate with PS384 or PS512, generate or import the key with `SHA-384` or `SHA-512` and pass 48 or 64 as `saltLength`.
 
 ```ts
 const signature = await rsa.sign(signingKeyPair.privateKey, "Message to sign");
