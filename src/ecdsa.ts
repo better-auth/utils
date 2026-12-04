@@ -79,11 +79,14 @@ export const ecdsa = {
 			data,
 			hash = "SHA-256",
 		}: {
-			signature: ArrayBuffer | TypedArray | string;
+			signature: ArrayBuffer | TypedArray;
 			data: ArrayBuffer | string;
 			hash?: SHAFamily;
 		},
 	): Promise<boolean> => {
+		if (typeof signature === "string") {
+			throw new TypeError("Expected signature bytes, got a string");
+		}
 		return await getWebcryptoSubtle().verify(
 			{
 				name: "ECDSA",

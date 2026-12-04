@@ -120,11 +120,14 @@ export const rsa = {
 			data,
 			saltLength = defaultSaltLength(key),
 		}: {
-			signature: ArrayBuffer | ArrayBufferView | string;
+			signature: ArrayBuffer | ArrayBufferView;
 			data: string | ArrayBuffer | ArrayBufferView | string;
 			saltLength?: number;
 		},
 	) => {
+		if (typeof signature === "string") {
+			throw new TypeError("Expected signature bytes, got a string");
+		}
 		return await getWebcryptoSubtle().verify(
 			{
 				name: "RSA-PSS",
