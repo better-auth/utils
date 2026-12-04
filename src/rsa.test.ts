@@ -6,6 +6,21 @@ const message = "Message to sign";
 const encryptionKeys = await rsa.generateKeyPair();
 const signingKeys = await rsa.generateSigningKeyPair();
 
+// RFC 7520 section 3.4 public key and the section 4.2 PS384 example.
+const rfc7520 = {
+	publicKey: {
+		kty: "RSA",
+		kid: "bilbo.baggins@hobbiton.example",
+		use: "sig",
+		n: "n4EPtAOCc9AlkeQHPzHStgAbgs7bTZLwUBZdR8_KuKPEHLd4rHVTeT-O-XV2jRojdNhxJWTDvNd7nqQ0VEiZQHz_AJmSCpMaJMRBSFKrKb2wqVwGU_NsYOYL-QtiWN2lbzcEe6XC0dApr5ydQLrHqkHHig3RBordaZ6Aj-oBHqFEHYpPe7Tpe-OfVfHd1E6cS6M1FZcD1NNLYD5lFHpPI9bTwJlsde3uhGqC0ZCuEHg8lhzwOHrtIQbS0FVbb9k3-tVTU4fg_3L_vniUFAKwuCLqKnS2BYwdq_mzSnbLY7h_qixoR7jig3__kRhuaxwUkRz5iaiQkqgc5gHdrNP5zw",
+		e: "AQAB",
+	},
+	signingInput:
+		"eyJhbGciOiJQUzM4NCIsImtpZCI6ImJpbGJvLmJhZ2dpbnNAaG9iYml0b24uZXhhbXBsZSJ9.SXTigJlzIGEgZGFuZ2Vyb3VzIGJ1c2luZXNzLCBGcm9kbywgZ29pbmcgb3V0IHlvdXIgZG9vci4gWW91IHN0ZXAgb250byB0aGUgcm9hZCwgYW5kIGlmIHlvdSBkb24ndCBrZWVwIHlvdXIgZmVldCwgdGhlcmXigJlzIG5vIGtub3dpbmcgd2hlcmUgeW91IG1pZ2h0IGJlIHN3ZXB0IG9mZiB0by4",
+	signature:
+		"cu22eBqkYDKgIlTpzDXGvaFfz6WGoz7fUDcfT0kkOy42miAh2qyBzk1xEsnk2IpN6-tPid6VrklHkqsGqDqHCdP6O8TTB5dDDItllVo6_1OLPpcbUrhiUSMxbbXUvdvWXzg-UD8biiReQFlfz28zGWVsdiNAUf8ZnyPEgVFn442ZdNqiVJRmBqrYRXe8P_ijQ7p8Vdz0TTrxUeT3lm8d9shnr2lfJT8ImUjvAA2Xez2Mlp8cBE5awDzT0qI0n6uiP1aCN_2_jLAeQTlqRHtfa64QQSUmFAAjVKPbByi7xho0uTOcbH510a6GYmJUAfmWjwZ6oD4ifKo8DYM-X72Eaw",
+};
+
 const modulusBits = async (key: CryptoKey) => {
 	const { n = "" } = await rsa.exportKey(key, "jwk");
 	return base64Url.decode(n).length * 8;
@@ -236,6 +251,30 @@ describe("rsa", () => {
 					saltLength: 0,
 				}),
 			).resolves.toBe(false);
+		});
+
+		it("verifies PS384 with an explicit 48-byte salt", async () => {
+			const rfcKey = await rsa.importKey(
+				rfc7520.publicKey,
+				"verify",
+				"SHA-384",
+			);
+			const { privateKey, publicKey } = await rsa.generateSigningKeyPair(
+				2048,
+				"SHA-384",
+			);
+			const signature = await rsa.sign(privateKey, message, 48);
+
+			await expect(
+				rsa.verify(rfcKey, {
+					signature: base64Url.decode(rfc7520.signature),
+					data: rfc7520.signingInput,
+					saltLength: 48,
+				}),
+			).resolves.toBe(true);
+			await expect(
+				rsa.verify(publicKey, { signature, data: message, saltLength: 48 }),
+			).resolves.toBe(true);
 		});
 
 		it("rejects signing with an RSA-OAEP key", async () => {
