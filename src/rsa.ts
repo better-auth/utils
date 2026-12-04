@@ -53,7 +53,7 @@ export const rsa = {
 				name: algorithmByUsage[usage],
 				hash: { name: hash },
 			},
-			true,
+			key.ext ?? true,
 			[usage],
 		);
 	},
