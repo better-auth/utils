@@ -169,6 +169,24 @@ describe("rsa", () => {
 				name: "DataError",
 			});
 		});
+
+		it("imports a jwk marked non-extractable", async () => {
+			const jwk = await rsa.exportKey(signingKeys.publicKey, "jwk");
+			const key = await rsa.importKey({ ...jwk, ext: false }, "verify");
+			const signature = await rsa.sign(signingKeys.privateKey, message);
+
+			expect(key.extractable).toBe(false);
+			await expect(rsa.verify(key, { signature, data: message })).resolves.toBe(
+				true,
+			);
+		});
+
+		it("keeps a jwk without ext extractable", async () => {
+			const jwk = await rsa.exportKey(signingKeys.publicKey, "jwk");
+			const key = await rsa.importKey({ ...jwk, ext: undefined }, "verify");
+
+			expect(key.extractable).toBe(true);
+		});
 	});
 
 	describe("encrypt and decrypt", () => {
