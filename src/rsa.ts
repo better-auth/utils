@@ -1,14 +1,22 @@
 import { getWebcryptoSubtle } from "./index";
 import { toBufferSource } from "./bytes";
+import type { RSAHash, RSAModulusLength } from "./type";
 
 type ExportFormat = "jwk" | "spki" | "pkcs8";
 
+const algorithmByUsage = {
+	encrypt: "RSA-OAEP",
+	decrypt: "RSA-OAEP",
+	sign: "RSA-PSS",
+	verify: "RSA-PSS",
+} as const;
+
 const keyPairGenerator =
-	(name: "RSA-OAEP" | "RSA-PSS", usages: KeyUsage[]) =>
-	async (
-		modulusLength: 2048 | 3072 | 4096 = 2048,
-		hash: "SHA-256" | "SHA-384" | "SHA-512" = "SHA-256",
-	) => {
+	(
+		name: (typeof algorithmByUsage)[keyof typeof algorithmByUsage],
+		usages: KeyUsage[],
+	) =>
+	async (modulusLength: RSAModulusLength = 2048, hash: RSAHash = "SHA-256") => {
 		return await getWebcryptoSubtle().generateKey(
 			{
 				name,
@@ -35,14 +43,14 @@ export const rsa = {
 	},
 	importKey: async (
 		key: JsonWebKey,
-		usage: "encrypt" | "decrypt" | "sign" | "verify" = "encrypt",
-		hash: "SHA-256" | "SHA-384" | "SHA-512" = "SHA-256",
+		usage: keyof typeof algorithmByUsage = "encrypt",
+		hash: RSAHash = "SHA-256",
 	) => {
 		return await getWebcryptoSubtle().importKey(
 			"jwk",
 			key,
 			{
-				name: usage === "sign" || usage === "verify" ? "RSA-PSS" : "RSA-OAEP",
+				name: algorithmByUsage[usage],
 				hash: { name: hash },
 			},
 			true,
