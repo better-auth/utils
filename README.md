@@ -86,7 +86,7 @@ const signature2 = await hmac.sign("secret-key",{
 
 ### Verify
 
-The verify method checks if a given signature matches the data using the secret key. You can provide either a raw secret key or a CryptoKey.
+The verify method checks if a given signature matches the data using the secret key. You can provide either a raw secret key or a CryptoKey. Pass the signature in the form `sign` returns: bytes for `"none"`, or a string in the selected encoding. Any other form throws a `TypeError`.
 
 ```ts
 const key = await hmac.importKey("my-secret-key");

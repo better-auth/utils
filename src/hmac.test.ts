@@ -76,4 +76,34 @@ describe("hmac module", () => {
 			hmac.verify(testKey, testData, encodedSignature.toUpperCase()),
 		).resolves.toBe(true);
 	});
+
+	/** @see https://w3c.github.io/webcrypto/#SubtleCrypto-method-verify */
+	it("rejects a string signature for encoding none", async () => {
+		const signature = await createHMAC(algorithm, "hex").sign(
+			testKey,
+			testData,
+		);
+
+		await expect(
+			// @ts-expect-error encoding none takes the bytes sign returns
+			createHMAC(algorithm).verify(testKey, testData, signature),
+		).rejects.toThrow(
+			new TypeError("Expected a binary signature for encoding none"),
+		);
+	});
+
+	/** @see https://nodejs.org/api/crypto.html#verifyverifykey-signature-signatureencoding */
+	it.each(["hex", "base64", "base64url", "base64urlnopad"] as const)(
+		"rejects a binary signature for %s encoding",
+		async (encoding) => {
+			const signature = await createHMAC(algorithm).sign(testKey, testData);
+
+			await expect(
+				// @ts-expect-error encoded signatures are strings
+				createHMAC(algorithm, encoding).verify(testKey, testData, signature),
+			).rejects.toThrow(
+				new TypeError(`Expected a ${encoding} string signature`),
+			);
+		},
+	);
 });
