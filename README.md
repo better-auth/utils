@@ -193,22 +193,13 @@ import { ecdsa } from "@better-auth/utils/ecdsa";
 const { privateKey, publicKey } = await ecdsa.generateKeyPair("P-256");
 ```
 
-### Exporting Keys
-
-Export a public or private key in your preferred format, such as `pkcs8` or `spki`.
-
-```ts
-const exportedPrivateKey = await ecdsa.exportKey(privateKey, "pkcs8");
-const exportedPublicKey = await ecdsa.exportKey(publicKey, "spki");
-```
-
 ### Importing Keys
 
 Import an ECDSA private or public key in the appropriate format. Public keys can also be provided as strings.
 
 ```ts
-const importedPrivateKey = await ecdsa.importPrivateKey(exportedPrivateKey, "P-256");
-const importedPublicKey = await ecdsa.importPublicKey(exportedPublicKey, "P-256");
+const importedPrivateKey = await ecdsa.importPrivateKey(privateKey, "P-256");
+const importedPublicKey = await ecdsa.importPublicKey(publicKey, "P-256", true);
 ```
 
 ### Signing
@@ -216,7 +207,7 @@ const importedPublicKey = await ecdsa.importPublicKey(exportedPublicKey, "P-256"
 Sign data using the ECDSA private key. The input can be a string or `ArrayBuffer`. You can specify the hash algorithm, which defaults to `"SHA-256"`.
 
 ```ts
-const signature = await ecdsa.sign(privateKey, "Message to sign", "SHA-256");
+const signature = await ecdsa.sign(importedPrivateKey, "Message to sign", "SHA-256");
 ```
 
 ### Verifying
@@ -224,12 +215,29 @@ const signature = await ecdsa.sign(privateKey, "Message to sign", "SHA-256");
 Verify a signature against the original data using the ECDSA public key. Input can be a string or `ArrayBuffer`. Signature verification requires providing the signature, data, and hash algorithm (default: `"SHA-256"`).
 
 ```ts
-const isValid = await ecdsa.verify(publicKey, {
+const isValid = await ecdsa.verify(importedPublicKey, {
   signature,
-  data: "Message to verify",
+  data: "Message to sign",
   hash: "SHA-256",
 });
 ```
+
+### Exporting Keys
+
+Export a public or private key in your preferred format, such as `pkcs8` or `spki`.
+
+```ts
+const exportedPublicKey = await ecdsa.exportKey(importedPublicKey, "spki");
+```
+
+## Post-Quantum
+
+| Module | Post-quantum alternative |
+|--------|--------------------------|
+| [`rsa`](#rsa) encryption | [`ml-kem`](#ml-kem) |
+| [`rsa`](#rsa) signatures, [`ecdsa`](#ecdsa) | [`ml-dsa`](#ml-dsa) |
+
+Symmetric modules such as `hash`, `hmac`, `otp`, and `password` need no replacement.
 
 ## ML-KEM
 
