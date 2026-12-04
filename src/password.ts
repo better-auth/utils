@@ -1,5 +1,5 @@
 import { scryptAsync } from "@noble/hashes/scrypt.js";
-import { constantTimeEqual } from "./bytes";
+import { constantTimeEqual } from "./compare";
 import { hex } from "./hex";
 
 const config = {

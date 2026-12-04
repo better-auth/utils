@@ -1,5 +1,5 @@
 import { base32 } from "./base32";
-import { constantTimeEqual } from "./bytes";
+import { constantTimeEqual } from "./compare";
 import { createHMAC } from "./hmac";
 
 const defaultPeriod = 30;
