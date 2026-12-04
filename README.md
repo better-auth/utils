@@ -234,7 +234,7 @@ const isValid = await ecdsa.verify(publicKey, {
 
 ML-KEM utilities provide post-quantum key encapsulation ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)). Use them instead of `rsa.encrypt` to protect data for a recipient's public key. RSA ciphertext recorded today can be decrypted once a large quantum computer exists, while ML-KEM is designed to stay secure against quantum computers.
 
-The sender encapsulates a random shared key with the recipient's public key and sends the ciphertext. The recipient decapsulates the ciphertext with the private key to get the same shared key. The shared key is 32 bytes and can be used directly as a symmetric key, such as for AES-GCM.
+The sender encapsulates a random shared key with the recipient's public key and sends the ciphertext. The recipient decapsulates the ciphertext with the private key to get the same shared key. The shared key is 32 bytes. Derive the encryption key from it with HKDF, as in [Encrypting Data](#encrypting-data).
 
 ML-KEM needs runtime support for the post-quantum Web Crypto algorithms: Node.js 24.7 or later, Bun 1.4 or later, Deno 2.9 or later, or Cloudflare Workers with the `webcrypto_modern_algorithms` compatibility flag. Other runtimes, including browsers without these algorithms, throw an error at the call. Node.js 24 prints an `ExperimentalWarning` the first time each algorithm is used.
 
@@ -250,7 +250,7 @@ const { privateKey, publicKey } = await mlKem.generateKeyPair("ML-KEM-768");
 
 ### Importing Keys
 
-Import a `pkcs8` private key or an `spki` public key with the parameter set it was generated with.
+Import a `pkcs8` private key or an `spki` public key with the parameter set it was generated with. Private keys must be in the seed-only PKCS#8 form that `generateKeyPair` returns.
 
 ```ts
 const recipientPrivateKey = await mlKem.importPrivateKey(privateKey, "ML-KEM-768");
@@ -273,14 +273,30 @@ Decapsulate the ciphertext with the recipient's private key to get the same shar
 const recipientSharedKey = await mlKem.decapsulate(recipientPrivateKey, ciphertext);
 ```
 
-A modified ciphertext of the right length does not throw. It produces a different shared key, so authenticate the data you encrypt with it, for example with AES-GCM.
+A modified ciphertext of the right length does not throw. It yields a different shared key, so decryption fails. ML-KEM does not authenticate the sender, so sign the message with ML-DSA when that matters.
 
 ### Encrypting Data
 
-Use the shared key with AES-GCM to encrypt the data itself. Send the `ciphertext`, `iv`, and `encrypted` data together.
+Derive an AES-GCM key from the shared key with HKDF, binding the `ciphertext` and the recipient public key in the salt. Send the `ciphertext`, `iv`, and `encrypted` data together.
 
 ```ts
-const aesKey = await crypto.subtle.importKey("raw", sharedKey, "AES-GCM", false, ["encrypt"]);
+const salt = await new Blob([ciphertext, publicKey]).arrayBuffer();
+const hkdfKey = await crypto.subtle.importKey("raw", sharedKey, "HKDF", false, ["deriveKey"]);
+const aesKey = await crypto.subtle.deriveKey(
+  {
+    name: "HKDF",
+    hash: "SHA-256",
+    salt,
+    info: new TextEncoder().encode("my-app encryption v1"),
+  },
+  hkdfKey,
+  {
+    name: "AES-GCM",
+    length: 256,
+  },
+  false,
+  ["encrypt"],
+);
 const iv = crypto.getRandomValues(new Uint8Array(12));
 const encrypted = await crypto.subtle.encrypt(
   {
@@ -292,7 +308,7 @@ const encrypted = await crypto.subtle.encrypt(
 );
 ```
 
-The recipient imports `recipientSharedKey` the same way with the `"decrypt"` usage and calls `crypto.subtle.decrypt` with the same `iv`.
+The recipient derives the same key from `recipientSharedKey` with the `"decrypt"` usage and calls `crypto.subtle.decrypt` with the same `iv`.
 
 ### Exporting Keys
 

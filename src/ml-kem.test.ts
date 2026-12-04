@@ -4,6 +4,19 @@ import { mlKem } from "./ml-kem";
 
 const supported = "encapsulateBits" in crypto.subtle;
 
+// TypeScript's DOM types do not include the KEM key usages yet.
+const kemUsages = [
+	"encapsulateBits",
+	"decapsulateBits",
+] as string[] as KeyUsage[];
+// KEM keys the module must refuse, where the runtime can create them.
+const mlKem512 = (await crypto.subtle
+	.generateKey("ML-KEM-512", false, kemUsages)
+	.catch(() => null)) as CryptoKeyPair | null;
+const hybridKEM = (await crypto.subtle
+	.generateKey("MLKEM768-X25519", false, kemUsages)
+	.catch(() => null)) as CryptoKeyPair | null;
+
 // Known-answer vectors from the Web Platform Tests (WebCryptoAPI/modern-algos).
 // privateKey is the seed-only PKCS#8 encoding of the published 64-byte seed.
 const vectors = {
@@ -195,7 +208,19 @@ describe.runIf(supported)("mlKem", () => {
 			["deriveBits"],
 		);
 		await expect(mlKem.encapsulate(ecdh.publicKey)).rejects.toThrow(
-			"Expected an ML-KEM key, got ECDH",
+			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ECDH",
+		);
+	});
+
+	it.runIf(mlKem512)("rejects an ML-KEM-512 key", async () => {
+		await expect(mlKem.encapsulate(mlKem512!.publicKey)).rejects.toThrow(
+			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ML-KEM-512",
+		);
+	});
+
+	it.runIf(hybridKEM)("rejects a hybrid KEM key", async () => {
+		await expect(mlKem.encapsulate(hybridKEM!.publicKey)).rejects.toThrow(
+			"Expected an ML-KEM-768 or ML-KEM-1024 key, got MLKEM768-X25519",
 		);
 	});
 });

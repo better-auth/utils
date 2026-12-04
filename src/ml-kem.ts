@@ -38,11 +38,18 @@ function getKEMSubtle() {
 	return subtle;
 }
 
+const parameterSets: Record<MLKEMParameterSet, true> = {
+	"ML-KEM-768": true,
+	"ML-KEM-1024": true,
+};
+
 // Take the parameter set from the key, but never run another algorithm.
 function parameterSetOf(key: CryptoKey) {
 	const { name } = key.algorithm;
-	if (!name.startsWith("ML-KEM-")) {
-		throw new TypeError(`Expected an ML-KEM key, got ${name}`);
+	if (!Object.hasOwn(parameterSets, name)) {
+		throw new TypeError(
+			`Expected an ML-KEM-768 or ML-KEM-1024 key, got ${name}`,
+		);
 	}
 	return name;
 }
