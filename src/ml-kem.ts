@@ -43,9 +43,8 @@ const parameterSets: Record<MLKEMParameterSet, true> = {
 	"ML-KEM-1024": true,
 };
 
-// Take the parameter set from the key, but never run another algorithm.
-function parameterSetOf(key: CryptoKey) {
-	const { name } = key.algorithm;
+// Never run another algorithm, whether the name comes from the caller or a key.
+function checkParameterSet(name: string) {
 	if (!Object.hasOwn(parameterSets, name)) {
 		throw new TypeError(
 			`Expected an ML-KEM-768 or ML-KEM-1024 key, got ${name}`,
@@ -59,7 +58,7 @@ export const mlKem = {
 		const subtle = getKEMSubtle();
 		const keyPair = await subtle.generateKey(
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			true,
 			["encapsulateBits", "decapsulateBits"],
@@ -79,7 +78,7 @@ export const mlKem = {
 			"pkcs8",
 			toBufferSource(privateKey),
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			extractable,
 			["decapsulateBits"],
@@ -94,7 +93,7 @@ export const mlKem = {
 			"spki",
 			toBufferSource(publicKey),
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			extractable,
 			["encapsulateBits"],
@@ -103,7 +102,7 @@ export const mlKem = {
 	encapsulate: async (publicKey: CryptoKey) => {
 		return await getKEMSubtle().encapsulateBits(
 			{
-				name: parameterSetOf(publicKey),
+				name: checkParameterSet(publicKey.algorithm.name),
 			},
 			publicKey,
 		);
@@ -114,7 +113,7 @@ export const mlKem = {
 	): Promise<ArrayBuffer> => {
 		return await getKEMSubtle().decapsulateBits(
 			{
-				name: parameterSetOf(privateKey),
+				name: checkParameterSet(privateKey.algorithm.name),
 			},
 			privateKey,
 			toBufferSource(ciphertext),
@@ -124,6 +123,7 @@ export const mlKem = {
 		key: CryptoKey,
 		format: E,
 	): Promise<E extends "jwk" ? JsonWebKey : ArrayBuffer> => {
+		checkParameterSet(key.algorithm.name);
 		return (await getKEMSubtle().exportKey(format, key)) as E extends "jwk"
 			? JsonWebKey
 			: ArrayBuffer;
