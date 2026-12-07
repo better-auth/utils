@@ -212,10 +212,44 @@ describe.runIf(supported)("mlDsa", () => {
 		});
 	});
 
+	/** @see https://www.rfc-editor.org/rfc/rfc9964#section-3 */
+	it.each(parameterSets)(
+		"signs and verifies with keys imported from exported JWKs (%s)",
+		async (parameterSet) => {
+			const vector = vectors[parameterSet];
+			const [privateJwk, publicJwk] = await Promise.all([
+				mlDsa
+					.importPrivateKey(vector.privateKey, parameterSet, true)
+					.then((key) => mlDsa.exportKey(key, "jwk")),
+				mlDsa
+					.importPublicKey(vector.publicKey, parameterSet, true)
+					.then((key) => mlDsa.exportKey(key, "jwk")),
+			]);
+			const privateKey = await mlDsa.importJwk(privateJwk, parameterSet);
+			const publicKey = await mlDsa.importJwk(publicJwk, parameterSet);
+			const signature = await mlDsa.sign(privateKey, message);
+			expect(await mlDsa.verify(publicKey, { signature, data: message })).toBe(
+				true,
+			);
+			expect(
+				await mlDsa.verify(publicKey, {
+					signature: vector.signature,
+					data: message,
+				}),
+			).toBe(true);
+		},
+	);
+
 	it("rejects a key encoded for another parameter set", async () => {
 		await expect(
 			mlDsa.importPublicKey(vectors["ML-DSA-44"].publicKey, "ML-DSA-65"),
 		).rejects.toMatchObject({ name: "DataError" });
+		const jwk = await mlDsa
+			.importPublicKey(vectors["ML-DSA-65"].publicKey, "ML-DSA-65", true)
+			.then((key) => mlDsa.exportKey(key, "jwk"));
+		await expect(mlDsa.importJwk(jwk, "ML-DSA-44")).rejects.toMatchObject({
+			name: "DataError",
+		});
 	});
 });
 
@@ -271,6 +305,7 @@ describe("mlDsa with the name of another algorithm", () => {
 		await expect(
 			mlDsa.importPublicKey(new Uint8Array(1), name),
 		).rejects.toThrow(message);
+		await expect(mlDsa.importJwk({}, name)).rejects.toThrow(message);
 	});
 });
 
