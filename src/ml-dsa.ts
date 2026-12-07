@@ -67,6 +67,21 @@ export const mlDsa = {
 			["verify"],
 		);
 	},
+	importJwk: async (
+		jwk: JsonWebKey & { pub?: string; priv?: string },
+		parameterSet: MLDSAParameterSet,
+		extractable = false,
+	): Promise<CryptoKey> => {
+		return await getWebcryptoSubtle().importKey(
+			"jwk",
+			jwk,
+			{
+				name: checkParameterSet(parameterSet),
+			},
+			extractable,
+			[jwk.priv !== undefined ? "sign" : "verify"],
+		);
+	},
 	// Pure ML-DSA. Without a context, Web Crypto uses the empty context.
 	sign: async (
 		privateKey: CryptoKey,

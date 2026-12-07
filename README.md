@@ -371,6 +371,12 @@ const signingKey = await mlDsa.importPrivateKey(privateKey, "ML-DSA-65");
 const verifyingKey = await mlDsa.importPublicKey(publicKey, "ML-DSA-65", true);
 ```
 
+Import an `AKP` JWK ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), such as a key from a JWKS, with `importJwk`. A JWK with `priv` imports as a signing key, and one without it as a verifying key. A JWK whose `alg` is not the given parameter set rejects with a `DataError`.
+
+```ts
+const jwkVerifyingKey = await mlDsa.importJwk(publicJwk, "ML-DSA-65");
+```
+
 ### Signing
 
 Sign data using the ML-DSA private key. The input can be a string, `ArrayBuffer`, or typed array. Signatures are randomized, so signing the same data twice gives different signatures. Pass `{ context }` with up to 255 bytes to bind a signature to one purpose. Leave it out for JOSE and COSE.
