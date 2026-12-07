@@ -292,13 +292,21 @@ const recipientSharedKey = await mlKem.decapsulate(recipientPrivateKey, cipherte
 
 A modified ciphertext of the right length does not throw. It yields a different shared key, so decryption fails. ML-KEM does not authenticate the sender, so sign the message with ML-DSA when that matters.
 
+### Shared Keys as CryptoKey
+
+`encapsulateKey` and `decapsulateKey` return the shared key as a non-extractable `CryptoKey` instead of bytes. Pass the algorithm and usages for the key as you would to `crypto.subtle.importKey`, such as `"HKDF"` or `"AES-GCM"`.
+
+```ts
+const { sharedKey, ciphertext } = await mlKem.encapsulateKey(recipientPublicKey, "HKDF", ["deriveKey"]);
+const recipientSharedKey = await mlKem.decapsulateKey(recipientPrivateKey, ciphertext, "HKDF", ["deriveKey"]);
+```
+
 ### Encrypting Data
 
-Derive an AES-GCM key from the shared key with HKDF, binding the `ciphertext` and the recipient public key in the salt. Send the `ciphertext`, `iv`, and `encrypted` data together.
+Derive an AES-GCM key from the `HKDF` shared key, binding the `ciphertext` and the recipient public key in the salt. Send the `ciphertext`, `iv`, and `encrypted` data together.
 
 ```ts
 const salt = await new Blob([ciphertext, publicKey]).arrayBuffer();
-const hkdfKey = await crypto.subtle.importKey("raw", sharedKey, "HKDF", false, ["deriveKey"]);
 const aesKey = await crypto.subtle.deriveKey(
   {
     name: "HKDF",
@@ -306,7 +314,7 @@ const aesKey = await crypto.subtle.deriveKey(
     salt,
     info: new TextEncoder().encode("my-app encryption v1"),
   },
-  hkdfKey,
+  sharedKey,
   {
     name: "AES-GCM",
     length: 256,
