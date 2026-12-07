@@ -254,6 +254,23 @@ describe("mlDsa with a key of another algorithm", () => {
 				data: message,
 			}),
 		).rejects.toThrow("Expected an ML-DSA key, got Ed25519");
+		await expect(mlDsa.exportKey(keyPair.publicKey, "spki")).rejects.toThrow(
+			"Expected an ML-DSA key, got Ed25519",
+		);
+	});
+});
+
+describe("mlDsa with the name of another algorithm", () => {
+	it("rejects Ed25519", async () => {
+		const name = "Ed25519" as never;
+		const message = "Expected an ML-DSA key, got Ed25519";
+		await expect(mlDsa.generateKeyPair(name)).rejects.toThrow(message);
+		await expect(
+			mlDsa.importPrivateKey(new Uint8Array(1), name),
+		).rejects.toThrow(message);
+		await expect(
+			mlDsa.importPublicKey(new Uint8Array(1), name),
+		).rejects.toThrow(message);
 	});
 });
 

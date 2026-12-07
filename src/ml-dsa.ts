@@ -13,9 +13,8 @@ const parameterSets: Record<MLDSAParameterSet, true> = {
 	"ML-DSA-87": true,
 };
 
-// Take the parameter set from the key, but never run another algorithm.
-function parameterSetOf(key: CryptoKey) {
-	const { name } = key.algorithm;
+// Never run another algorithm, whether the name comes from the caller or a key.
+function checkParameterSet(name: string) {
 	if (!Object.hasOwn(parameterSets, name)) {
 		throw new TypeError(`Expected an ML-DSA key, got ${name}`);
 	}
@@ -27,7 +26,7 @@ export const mlDsa = {
 		const subtle = getWebcryptoSubtle();
 		const keyPair = (await subtle.generateKey(
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			true,
 			["sign", "verify"],
@@ -47,7 +46,7 @@ export const mlDsa = {
 			"pkcs8",
 			toBufferSource(privateKey),
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			extractable,
 			["sign"],
@@ -62,7 +61,7 @@ export const mlDsa = {
 			"spki",
 			toBufferSource(publicKey),
 			{
-				name: parameterSet,
+				name: checkParameterSet(parameterSet),
 			},
 			extractable,
 			["verify"],
@@ -79,7 +78,7 @@ export const mlDsa = {
 		} = {},
 	): Promise<ArrayBuffer> => {
 		const params: MLDSAParams = {
-			name: parameterSetOf(privateKey),
+			name: checkParameterSet(privateKey.algorithm.name),
 			context: context && toBufferSource(context),
 		};
 		return await getWebcryptoSubtle().sign(
@@ -101,7 +100,7 @@ export const mlDsa = {
 		},
 	): Promise<boolean> => {
 		const params: MLDSAParams = {
-			name: parameterSetOf(publicKey),
+			name: checkParameterSet(publicKey.algorithm.name),
 			context: context && toBufferSource(context),
 		};
 		return await getWebcryptoSubtle().verify(
@@ -115,6 +114,7 @@ export const mlDsa = {
 		key: CryptoKey,
 		format: E,
 	): Promise<E extends "jwk" ? JsonWebKey : ArrayBuffer> => {
+		checkParameterSet(key.algorithm.name);
 		return (await getWebcryptoSubtle().exportKey(
 			format,
 			key,

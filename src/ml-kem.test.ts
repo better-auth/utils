@@ -210,6 +210,9 @@ describe.runIf(supported)("mlKem", () => {
 		await expect(mlKem.encapsulate(ecdh.publicKey)).rejects.toThrow(
 			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ECDH",
 		);
+		await expect(mlKem.exportKey(ecdh.publicKey, "spki")).rejects.toThrow(
+			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ECDH",
+		);
 	});
 
 	it.runIf(mlKem512)("rejects an ML-KEM-512 key", async () => {
@@ -217,6 +220,20 @@ describe.runIf(supported)("mlKem", () => {
 			"Expected an ML-KEM-768 or ML-KEM-1024 key, got ML-KEM-512",
 		);
 	});
+
+	it.each(["ML-KEM-512", "X25519"] as never[])(
+		"rejects the parameter set name %s",
+		async (name) => {
+			const message = `Expected an ML-KEM-768 or ML-KEM-1024 key, got ${name}`;
+			await expect(mlKem.generateKeyPair(name)).rejects.toThrow(message);
+			await expect(
+				mlKem.importPrivateKey(new Uint8Array(1), name),
+			).rejects.toThrow(message);
+			await expect(
+				mlKem.importPublicKey(new Uint8Array(1), name),
+			).rejects.toThrow(message);
+		},
+	);
 
 	it.runIf(hybridKEM)("rejects a hybrid KEM key", async () => {
 		await expect(mlKem.encapsulate(hybridKEM!.publicKey)).rejects.toThrow(
