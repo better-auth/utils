@@ -167,6 +167,57 @@ describe.runIf(supported)("mlKem", () => {
 		},
 	);
 
+	/**
+	 * @see https://wicg.github.io/webcrypto-modern-algos/#dfn-SubtleCrypto-method-encapsulateKey
+	 * @see https://wicg.github.io/webcrypto-modern-algos/#dfn-SubtleCrypto-method-decapsulateKey
+	 */
+	it("decapsulates the same non-extractable key that was encapsulated", async () => {
+		const keyPair = await mlKem.generateKeyPair();
+		const publicKey = await mlKem.importPublicKey(
+			keyPair.publicKey,
+			"ML-KEM-768",
+		);
+		const privateKey = await mlKem.importPrivateKey(
+			keyPair.privateKey,
+			"ML-KEM-768",
+		);
+		const aesGcm = {
+			name: "AES-GCM",
+			length: 256,
+		};
+		const { sharedKey, ciphertext } = await mlKem.encapsulateKey(
+			publicKey,
+			aesGcm,
+			["encrypt"],
+		);
+		const recipientKey = await mlKem.decapsulateKey(
+			privateKey,
+			ciphertext,
+			aesGcm,
+			["decrypt"],
+		);
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const encrypted = await crypto.subtle.encrypt(
+			{
+				name: "AES-GCM",
+				iv,
+			},
+			sharedKey,
+			new TextEncoder().encode("Sensitive data"),
+		);
+		const decrypted = await crypto.subtle.decrypt(
+			{
+				name: "AES-GCM",
+				iv,
+			},
+			recipientKey,
+			encrypted,
+		);
+		expect(new TextDecoder().decode(decrypted)).toBe("Sensitive data");
+		expect(sharedKey.extractable).toBe(false);
+		expect(recipientKey.extractable).toBe(false);
+	});
+
 	it("defaults to ML-KEM-768", async () => {
 		const { publicKey } = await mlKem.generateKeyPair();
 		const key = await mlKem.importPublicKey(publicKey, "ML-KEM-768");

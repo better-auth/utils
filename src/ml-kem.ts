@@ -3,7 +3,12 @@ import { toBufferSource } from "./bytes";
 import { getWebcryptoSubtle } from "./index";
 
 // TypeScript's DOM types do not declare the KEM methods or key usages yet.
-type KEMUsage = "encapsulateBits" | "decapsulateBits";
+type KEMUsage =
+	| "encapsulateBits"
+	| "decapsulateBits"
+	| "encapsulateKey"
+	| "decapsulateKey";
+type SharedKeyAlgorithm = Parameters<SubtleCrypto["importKey"]>[2];
 type KEMSubtle = SubtleCrypto & {
 	generateKey(
 		algorithm: AlgorithmIdentifier,
@@ -26,6 +31,21 @@ type KEMSubtle = SubtleCrypto & {
 		decapsulationKey: CryptoKey,
 		ciphertext: BufferSource,
 	): Promise<ArrayBuffer>;
+	encapsulateKey(
+		algorithm: AlgorithmIdentifier,
+		encapsulationKey: CryptoKey,
+		sharedKeyAlgorithm: SharedKeyAlgorithm,
+		extractable: boolean,
+		keyUsages: KeyUsage[],
+	): Promise<{ sharedKey: CryptoKey; ciphertext: ArrayBuffer }>;
+	decapsulateKey(
+		algorithm: AlgorithmIdentifier,
+		decapsulationKey: CryptoKey,
+		ciphertext: BufferSource,
+		sharedKeyAlgorithm: SharedKeyAlgorithm,
+		extractable: boolean,
+		keyUsages: KeyUsage[],
+	): Promise<CryptoKey>;
 };
 
 function getKEMSubtle() {
@@ -81,7 +101,7 @@ export const mlKem = {
 				name: checkParameterSet(parameterSet),
 			},
 			extractable,
-			["decapsulateBits"],
+			["decapsulateBits", "decapsulateKey"],
 		);
 	},
 	importPublicKey: async (
@@ -96,7 +116,7 @@ export const mlKem = {
 				name: checkParameterSet(parameterSet),
 			},
 			extractable,
-			["encapsulateBits"],
+			["encapsulateBits", "encapsulateKey"],
 		);
 	},
 	encapsulate: async (publicKey: CryptoKey) => {
@@ -117,6 +137,38 @@ export const mlKem = {
 			},
 			privateKey,
 			toBufferSource(ciphertext),
+		);
+	},
+	encapsulateKey: async (
+		publicKey: CryptoKey,
+		sharedKeyAlgorithm: SharedKeyAlgorithm,
+		usages: KeyUsage[],
+	) => {
+		return await getKEMSubtle().encapsulateKey(
+			{
+				name: checkParameterSet(publicKey.algorithm.name),
+			},
+			publicKey,
+			sharedKeyAlgorithm,
+			false,
+			usages,
+		);
+	},
+	decapsulateKey: async (
+		privateKey: CryptoKey,
+		ciphertext: ArrayBuffer | TypedArray,
+		sharedKeyAlgorithm: SharedKeyAlgorithm,
+		usages: KeyUsage[],
+	): Promise<CryptoKey> => {
+		return await getKEMSubtle().decapsulateKey(
+			{
+				name: checkParameterSet(privateKey.algorithm.name),
+			},
+			privateKey,
+			toBufferSource(ciphertext),
+			sharedKeyAlgorithm,
+			false,
+			usages,
 		);
 	},
 	exportKey: async <E extends Exclude<ExportKeyFormat, "raw">>(
