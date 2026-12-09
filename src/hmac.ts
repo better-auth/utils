@@ -51,26 +51,24 @@ export const createHMAC = <E extends EncodingFormat = "none">(
 		verify: async (
 			hmacKey: CryptoKey | string,
 			data: string | ArrayBuffer | TypedArray,
-			signature: string | ArrayBuffer | TypedArray,
+			signature: E extends "none" ? ArrayBuffer | TypedArray : string,
 		) => {
+			if (encoding === "none" && typeof signature === "string") {
+				throw new TypeError("Expected a binary signature for encoding none");
+			}
+			if (encoding !== "none" && typeof signature !== "string") {
+				throw new TypeError(`Expected a ${encoding} string signature`);
+			}
 			if (typeof hmacKey === "string") {
 				hmacKey = await hmac.importKey(hmacKey, "verify");
 			}
-			if (encoding === "hex") {
-				signature =
-					typeof signature === "string" ? hex.toBytes(signature) : signature;
-			}
-			if (
-				encoding === "base64" ||
-				encoding === "base64url" ||
-				encoding === "base64urlnopad"
-			) {
-				signature = await base64.decode(signature);
-			}
+			const decode = encoding === "hex" ? hex.toBytes : base64.decode;
+			const signatureBytes =
+				typeof signature === "string" ? decode(signature) : signature;
 			return getWebcryptoSubtle().verify(
 				"HMAC",
 				hmacKey,
-				toBufferSource(signature),
+				toBufferSource(signatureBytes),
 				toBufferSource(data),
 			);
 		},
