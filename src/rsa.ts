@@ -11,12 +11,23 @@ const algorithmByUsage = {
 	verify: "RSA-PSS",
 } as const;
 
+const minModulusLength = 2048;
+
+function checkModulusLength(modulusLength: number) {
+	if (!Number.isInteger(modulusLength) || modulusLength < minModulusLength) {
+		throw new TypeError(
+			`RSA modulusLength must be an integer of at least ${minModulusLength} bits, got ${modulusLength}`,
+		);
+	}
+}
+
 const keyPairGenerator =
 	(
 		name: (typeof algorithmByUsage)[keyof typeof algorithmByUsage],
 		usages: KeyUsage[],
 	) =>
 	async (modulusLength: RSAModulusLength = 2048, hash: RSAHash = "SHA-256") => {
+		checkModulusLength(modulusLength);
 		return await getWebcryptoSubtle().generateKey(
 			{
 				name,
@@ -58,7 +69,7 @@ export const rsa = {
 		hash: RSAHash = "SHA-256",
 		extractable = false,
 	) => {
-		return await getWebcryptoSubtle().importKey(
+		const cryptoKey = await getWebcryptoSubtle().importKey(
 			"jwk",
 			key,
 			{
@@ -68,6 +79,8 @@ export const rsa = {
 			extractable,
 			[usage],
 		);
+		checkModulusLength((cryptoKey.algorithm as RsaKeyAlgorithm).modulusLength);
+		return cryptoKey;
 	},
 	encrypt: async (
 		key: CryptoKey,
