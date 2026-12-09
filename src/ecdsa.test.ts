@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { base64 } from "./base64";
 import { ecdsa } from "./ecdsa";
 
 describe("ecdsa", () => {
@@ -74,6 +75,25 @@ describe("ecdsa", () => {
 				data: tamperedData,
 			});
 			expect(isValid).toBe(false);
+		});
+
+		/** @see https://w3c.github.io/webcrypto/#SubtleCrypto-method-verify */
+		it("rejects a base64 string signature", async () => {
+			const { privateKey, publicKey } = await ecdsa.generateKeyPair(testCurve);
+			const privateCryptoKey = await ecdsa.importPrivateKey(
+				privateKey,
+				testCurve,
+			);
+			const publicCryptoKey = await ecdsa.importPublicKey(publicKey, testCurve);
+
+			const data = "Hello, ECDSA!";
+			const signature = base64.encode(await ecdsa.sign(privateCryptoKey, data));
+			await expect(
+				// @ts-expect-error Signatures must be bytes.
+				ecdsa.verify(publicCryptoKey, { signature, data }),
+			).rejects.toThrow(
+				new TypeError("Expected signature bytes, got a string"),
+			);
 		});
 	});
 

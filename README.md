@@ -188,6 +188,8 @@ const isValid = await rsa.verify(signingKeyPair.publicKey, {
 });
 ```
 
+The signature must be bytes. Decode an encoded signature first, for example with `base64Url.decode`.
+
 ## ECDSA
 
 ECDSA utilities provide a simple interface to perform key pair generation, signing, and verification using elliptic curve cryptography.
@@ -221,7 +223,7 @@ const signature = await ecdsa.sign(importedPrivateKey, "Message to sign", "SHA-2
 
 ### Verifying
 
-Verify a signature against the original data using the ECDSA public key. Input can be a string or `ArrayBuffer`. Signature verification requires providing the signature, data, and hash algorithm (default: `"SHA-256"`).
+Verify a signature against the original data using the ECDSA public key. Input can be a string or `ArrayBuffer`. Signature verification requires providing the signature, data, and hash algorithm (default: `"SHA-256"`). The signature must be bytes, so decode an encoded signature first.
 
 ```ts
 const isValid = await ecdsa.verify(importedPublicKey, {

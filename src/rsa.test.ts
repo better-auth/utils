@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64Url } from "./base64";
+import { base64, base64Url } from "./base64";
 import { rsa } from "./rsa";
 
 const message = "Message to sign";
@@ -434,6 +434,20 @@ describe("rsa", () => {
 					data: rfc7520.signingInput,
 				}),
 			).resolves.toBe(true);
+		});
+
+		/** @see https://w3c.github.io/webcrypto/#SubtleCrypto-method-verify */
+		it("rejects a base64 string signature", async () => {
+			const signature = base64.encode(
+				await rsa.sign(signingKeys.privateKey, message),
+			);
+
+			await expect(
+				// @ts-expect-error Signatures must be bytes.
+				rsa.verify(signingKeys.publicKey, { signature, data: message }),
+			).rejects.toThrow(
+				new TypeError("Expected signature bytes, got a string"),
+			);
 		});
 
 		it("rejects signing with an RSA-OAEP key", async () => {
