@@ -29,6 +29,17 @@ const keyPairGenerator =
 		);
 	};
 
+const saltLengthByHash: Record<RSAHash, number> = {
+	"SHA-256": 32,
+	"SHA-384": 48,
+	"SHA-512": 64,
+};
+
+const defaultSaltLength = (key: CryptoKey) => {
+	const { hash } = key.algorithm as KeyAlgorithm & { hash: { name: RSAHash } };
+	return saltLengthByHash[hash?.name] ?? 32;
+};
+
 export const rsa = {
 	generateKeyPair: keyPairGenerator("RSA-OAEP", ["encrypt", "decrypt"]),
 	generateSigningKeyPair: keyPairGenerator("RSA-PSS", ["sign", "verify"]),
@@ -77,7 +88,7 @@ export const rsa = {
 	sign: async (
 		key: CryptoKey,
 		data: string | ArrayBuffer | ArrayBufferView,
-		saltLength = 32,
+		saltLength = defaultSaltLength(key),
 	) => {
 		return await getWebcryptoSubtle().sign(
 			{
@@ -93,7 +104,7 @@ export const rsa = {
 		{
 			signature,
 			data,
-			saltLength = 32,
+			saltLength = defaultSaltLength(key),
 		}: {
 			signature: ArrayBuffer | ArrayBufferView | string;
 			data: string | ArrayBuffer | ArrayBufferView | string;
