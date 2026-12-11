@@ -37,8 +37,8 @@ export async function verifyPassword(
 	hash: string,
 	password: string,
 ): Promise<boolean> {
-	const [salt, key] = hash.split(":");
-	if (!salt || !key) {
+	const [salt, key, ...rest] = hash.split(":");
+	if (!salt || !key || rest.length > 0) {
 		throw new Error("Invalid password hash");
 	}
 	const targetKey = await generateKey(password, salt);
