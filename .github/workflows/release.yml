@@ -11,6 +11,6 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: better-auth/shared-workflows/.github/workflows/release-bumpp-library.yml@93cb569f835297529614ed443414b4a372d2dd7b
+    uses: better-auth/shared-workflows/.github/workflows/release-bumpp-library.yml@e9107667df0fedb896d229e4571e6101156eb7ed
     with:
       version-file: package.json
